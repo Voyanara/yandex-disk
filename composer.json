@@ -34,6 +34,7 @@
     ],
     "require": {
         "php": "^8.4",
+        "ext-mbstring": "*",
         "php-http/discovery": "^1.20",
         "psr/clock": "^1.0",
         "psr/http-client": "^1.0",
@@ -52,7 +53,8 @@
         "phpstan/phpstan-phpunit": "^2.0",
         "phpstan/phpstan-strict-rules": "^2.0",
         "phpunit/phpunit": "^12.5 || ^13.0",
-        "rector/rector": "^2.2"
+        "rector/rector": "^2.2",
+        "symfony/var-dumper": "^7.3 || ^8.0"
     },
     "suggest": {
         "league/flysystem": "Enables the Flysystem v3 adapter and the Laravel Storage disk (Laravel already ships it).",
@@ -81,7 +83,6 @@
     "scripts": {
         "test": "phpunit",
         "test:coverage": [
-            "@putenv XDEBUG_MODE=coverage",
             "phpunit --coverage-text --coverage-clover=build/clover.xml --coverage-html=build/coverage",
             "@php tools/coverage-check.php build/clover.xml"
         ],

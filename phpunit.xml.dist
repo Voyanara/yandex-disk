@@ -16,7 +16,8 @@
          displayDetailsOnPhpunitDeprecations="true">
     <!--
         Suites are added together with their first test (no empty folders):
-        Contract, Flysystem, Laravel (default run) and Network (real Disk, needs YANDEX_DISK_TOKEN).
+        Contract, Flysystem and Laravel must also be added to defaultTestSuite above, otherwise composer test,
+        CI and the coverage threshold skip them; Network (real Disk, needs YANDEX_DISK_TOKEN) stays out of it.
     -->
     <testsuites>
         <testsuite name="Unit">
