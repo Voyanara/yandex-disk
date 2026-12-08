@@ -1,0 +1,21 @@
+includes:
+    - vendor/phpstan/phpstan-strict-rules/rules.neon
+    - vendor/phpstan/phpstan-phpunit/extension.neon
+    - vendor/phpstan/phpstan-phpunit/rules.neon
+    - vendor/phpat/phpat/extension.neon
+
+parameters:
+    level: max
+    paths:
+        - src
+        - tests
+    tmpDir: .cache/phpstan
+    treatPhpDocTypesAsCertain: false
+    phpat:
+        ignore_built_in_classes: true
+
+services:
+    -
+        class: Voyanara\YandexDisk\Tests\Architecture\ArchitectureTest
+        tags:
+            - phpat.test

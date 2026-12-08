@@ -1,0 +1,114 @@
+{
+    "name": "voyanara/yandex-disk",
+    "description": "Яндекс Диск для PHP 8.4+: SDK REST API, диск Laravel Storage::disk('yandex') и адаптер Flysystem v3, потоковая загрузка больших файлов, повторы при 429, ожидание асинхронных операций, публичные ссылки. Yandex Disk for PHP: REST API SDK, Laravel Storage disk and Flysystem v3 adapter with streaming uploads, 429 retries and async operation waiting.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "yandex",
+        "yandex-disk",
+        "yandex.disk",
+        "yadisk",
+        "yandex-360",
+        "disk",
+        "cloud-storage",
+        "storage",
+        "filesystem",
+        "flysystem",
+        "flysystem-adapter",
+        "flysystem-v3",
+        "laravel",
+        "laravel-filesystem",
+        "rest-api",
+        "sdk",
+        "psr-18",
+        "streaming",
+        "яндекс диск",
+        "яндекс.диск",
+        "облако"
+    ],
+    "authors": [
+        {
+            "name": "Voyanara",
+            "homepage": "https://github.com/Voyanara"
+        }
+    ],
+    "require": {
+        "php": "^8.4",
+        "php-http/discovery": "^1.20",
+        "psr/clock": "^1.0",
+        "psr/http-client": "^1.0",
+        "psr/http-factory": "^1.1",
+        "psr/http-message": "^1.1 || ^2.0"
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "guzzlehttp/guzzle": "^7.9 || ^8.0",
+        "league/flysystem": "^3.25.1",
+        "league/flysystem-adapter-test-utilities": "^3.25.1",
+        "nyholm/psr7": "^1.8",
+        "orchestra/testbench": "^10.0 || ^11.0",
+        "phpat/phpat": "^0.12",
+        "phpstan/phpstan": "^2.1",
+        "phpstan/phpstan-phpunit": "^2.0",
+        "phpstan/phpstan-strict-rules": "^2.0",
+        "phpunit/phpunit": "^12.5 || ^13.0",
+        "rector/rector": "^2.2"
+    },
+    "suggest": {
+        "league/flysystem": "Enables the Flysystem v3 adapter and the Laravel Storage disk (Laravel already ships it).",
+        "guzzlehttp/guzzle": "Any PSR-18 client works. With Guzzle the SDK sets connect and stall timeouts suitable for large files; needs ext-curl for streaming uploads.",
+        "symfony/http-client": "PSR-18 client that streams large downloads without buffering them to a temporary file."
+    },
+    "conflict": {
+        "league/flysystem": ">=3.0 <3.25.1 || >=4.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Voyanara\\YandexDisk\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Voyanara\\YandexDisk\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "php-http/discovery": false
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "test:coverage": [
+            "@putenv XDEBUG_MODE=coverage",
+            "phpunit --coverage-text --coverage-clover=build/clover.xml --coverage-html=build/coverage",
+            "@php tools/coverage-check.php build/clover.xml"
+        ],
+        "test:network": "phpunit --testsuite=Network",
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "cs": "php-cs-fixer fix --dry-run --diff",
+        "cs:fix": "php-cs-fixer fix",
+        "rector": "rector process --dry-run",
+        "rector:fix": "rector process",
+        "check": [
+            "@cs",
+            "@rector",
+            "@analyse",
+            "@test"
+        ]
+    },
+    "scripts-descriptions": {
+        "test": "Run the test suite (without network tests).",
+        "test:coverage": "Run the test suite with coverage and enforce the thresholds (domain 100%, package 90%).",
+        "test:network": "Run the contract tests against a real Yandex Disk (needs YANDEX_DISK_TOKEN).",
+        "analyse": "Run PHPStan at the max level, including the architecture rules.",
+        "cs": "Check code style.",
+        "cs:fix": "Fix code style.",
+        "rector": "Show Rector suggestions.",
+        "rector:fix": "Apply Rector suggestions.",
+        "check": "Run every check that CI runs."
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

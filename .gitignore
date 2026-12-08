@@ -1,0 +1,36 @@
+# Dependencies (a library does not commit its lock file)
+/vendor/
+/composer.lock
+
+# Tool caches and reports
+/.cache/
+/build/
+.phpunit.result.cache
+.php-cs-fixer.cache
+
+# IDE and OS
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
+
+# AI assistants: instructions, skills and agents stay local
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+AGENTS.md
+.agents/
+GEMINI.md
+.gemini/
+.codex/
+.cursor/
+.cursorrules
+.cursorignore
+.windsurf/
+.windsurfrules
+.continue/
+.aider*
+.github/copilot-instructions.md
+
+# Official Yandex Disk API docs: local reference for development, not distributed
+/docs-official/
