@@ -1,0 +1,54 @@
+{
+  "total_space": 270582939648,
+  "used_space": 137563817553,
+  "trash_size": 0,
+  "max_file_size": 53687091200,
+  "paid_max_file_size": 53687091200,
+  "photounlim_size": 0,
+  "system_folders": {
+    "downloads": "disk:/Загрузки/",
+    "applications": "disk:/Приложения",
+    "screenshots": "disk:/Скриншоты/",
+    "photostream": "disk:/Фотокамера/",
+    "social": "disk:/Социальные сети/",
+    "facebook": "disk:/Социальные сети/Facebook",
+    "google": "disk:/Социальные сети/Google+",
+    "instagram": "disk:/Социальные сети/Instagram",
+    "vkontakte": "disk:/Социальные сети/ВКонтакте",
+    "mailru": "disk:/Социальные сети/Мой Мир",
+    "odnoklassniki": "disk:/Социальные сети/Одноклассники",
+    "scans": "disk:/Сканы",
+    "attach": "disk:/Почтовые вложения",
+    "messenger": "disk:/Файлы Мессенджера",
+    "calendar": "disk:/Материалы встреч"
+  },
+  "is_paid": false,
+  "revision": 1796009491704333,
+  "user": {
+    "uid": "<masked>",
+    "login": "<masked>",
+    "display_name": "<masked>",
+    "country": "<masked>",
+    "is_child": false,
+    "reg_time": "<masked>"
+  },
+  "unlimited_autoupload_enabled": false,
+  "reg_time": "<masked>",
+  "is_idm_managed_public_access": false,
+  "is_idm_managed_folder_address_access": false,
+  "is_sync_shared_folder_desktop": false,
+  "is_sync_vd_desktop": false,
+  "payment_flow": true,
+  "hide_screenshots_in_photoslice": true,
+  "is_legal_entity": false,
+  "monthly_traffic_limit": 2,
+  "monthly_traffic_limit_upgrades": {
+    "pro": 3
+  },
+  "file_size_limit_upgrades": {
+    "paid": 53687091200,
+    "pro": 107374182400
+  },
+  "disk_size": 137563817553,
+  "is_pro": false
+}
