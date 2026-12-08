@@ -1,0 +1,5 @@
+{
+  "error": "DiskPathDoesntExistsError",
+  "description": "Specified path \"disk:/yandex-disk-sdk-probe-20261208-234806/no/parent\" doesn't exists.",
+  "message": "Указанного пути \"disk:/yandex-disk-sdk-probe-20261208-234806/no/parent\" не существует."
+}

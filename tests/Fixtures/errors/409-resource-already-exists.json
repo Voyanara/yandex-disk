@@ -1,0 +1,5 @@
+{
+  "error": "DiskResourceAlreadyExistsError",
+  "description": "Resource \"disk:/yandex-disk-sdk-probe-20261208-234806/a.txt\" already exists.",
+  "message": "Ресурс \"disk:/yandex-disk-sdk-probe-20261208-234806/a.txt\" уже существует."
+}

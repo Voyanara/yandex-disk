@@ -4,7 +4,7 @@
          bootstrap="vendor/autoload.php"
          cacheDirectory=".cache/phpunit"
          colors="true"
-         defaultTestSuite="Unit"
+         defaultTestSuite="Unit,Integration"
          executionOrder="random"
          beStrictAboutOutputDuringTests="true"
          failOnRisky="true"
@@ -22,6 +22,9 @@
     <testsuites>
         <testsuite name="Unit">
             <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Integration">
+            <directory>tests/Integration</directory>
         </testsuite>
     </testsuites>
 

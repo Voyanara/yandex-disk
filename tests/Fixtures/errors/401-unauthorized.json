@@ -1,0 +1,5 @@
+{
+  "message": "Не авторизован.",
+  "description": "Unauthorized",
+  "error": "UnauthorizedError"
+}

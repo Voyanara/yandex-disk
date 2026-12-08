@@ -1,0 +1,5 @@
+{
+  "error": "DiskPathPointsToExistentDirectoryError",
+  "description": "Specified path \"disk:/yandex-disk-sdk-probe-20261208-234806\" points to existent directory.",
+  "message": "По указанному пути \"disk:/yandex-disk-sdk-probe-20261208-234806\" уже существует папка с таким именем."
+}
