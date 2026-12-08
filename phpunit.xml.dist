@@ -28,6 +28,11 @@
         </testsuite>
     </testsuites>
 
+    <php>
+        <!-- php.ini-production (and setup-php in CI) hides call arguments in traces; the leak checks need them. -->
+        <ini name="zend.exception_ignore_args" value="0"/>
+    </php>
+
     <source>
         <include>
             <directory>src</directory>

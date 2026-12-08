@@ -24,10 +24,11 @@ final class UploadLimitExceeded extends ApiRequestFailed
         array $payload,
         string $operation,
         bool $outcomeUnknown = false,
+        ?int $retryAfter = null,
         public readonly ?string $reason = null,
         public readonly ?int $limit = null,
     ) {
-        parent::__construct($status, $error, $description, $apiMessage, $payload, $operation, $outcomeUnknown);
+        parent::__construct($status, $error, $description, $apiMessage, $payload, $operation, $outcomeUnknown, $retryAfter);
     }
 
     protected function hint(): string

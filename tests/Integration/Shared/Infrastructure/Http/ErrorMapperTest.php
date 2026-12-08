@@ -172,6 +172,16 @@ final class ErrorMapperTest extends TestCase
         self::assertSame($expected, $failure->retryAfter);
     }
 
+    public function test_keeps_retry_after_of_503(): void
+    {
+        // A GET gives up when Retry-After is above the ceiling of the retry policy; the hint must reach the caller.
+        $failure = $this->mapper->toException(new Response(503, ['Retry-After' => '120'], ''), self::OPERATION);
+
+        self::assertInstanceOf(ApiError::class, $failure);
+        self::assertSame(120, $failure->retryAfter);
+        self::assertStringContainsString('Retry after 120 s', $failure->getMessage());
+    }
+
     public function test_rate_limit_message_says_when_to_retry(): void
     {
         $failure = $this->mapper->toException(new Response(429, ['Retry-After' => '30'], ''), self::OPERATION);

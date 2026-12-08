@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Voyanara\YandexDisk\Shared\Infrastructure\Http;
 
-use DateTimeImmutable;
-use DateTimeZone;
 use LogicException;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -33,12 +31,16 @@ final readonly class ErrorMapper
     private const int MAX_BODY_BYTES = 65536;
     private const int MAX_JSON_DEPTH = 16;
     private const string TRAFFIC_LIMIT = 'UPLOAD_TRAFFIC_LIMIT_EXCEEDED';
-    private const int MAX_RETRY_AFTER = 999_999_999;
 
     /** Statuses after which a changing request may have been applied: the server failed while processing it. */
     private const array UNCERTAIN_STATUSES = [500, 502, 503, 504];
 
-    public function __construct(private ClockInterface $clock) {}
+    private RetryAfter $retryAfter;
+
+    public function __construct(ClockInterface $clock)
+    {
+        $this->retryAfter = new RetryAfter($clock);
+    }
 
     /**
      * @param string $operation      "METHOD /path" of the request, without the query
@@ -63,13 +65,14 @@ final readonly class ErrorMapper
             'payload' => $payload,
             'operation' => $operation,
             'outcomeUnknown' => $outcomeUnknown && \in_array($status, self::UNCERTAIN_STATUSES, true),
+            'retryAfter' => $status === 429 || $status === 503 ? $this->retryAfter->seconds($response) : null,
         ];
 
         return match (true) {
             $status === 401 => new Unauthorized(...$common),
             $status === 404 => new NotFound(...$common),
             $status === 409 => new Conflict(...$common),
-            $status === 429 => new RateLimitExceeded(...$common, retryAfter: $this->retryAfter($response)),
+            $status === 429 => new RateLimitExceeded(...$common),
             $status === 507 => new InsufficientStorage(...$common),
             $status === 413, $status === 423 && $this->isUploadLimit($payload) => new UploadLimitExceeded(
                 ...$common,
@@ -116,48 +119,6 @@ final readonly class ErrorMapper
         $decoded = json_decode($raw, true, self::MAX_JSON_DEPTH, \JSON_BIGINT_AS_STRING);
 
         return \is_array($decoded) && !array_is_list($decoded) ? $decoded : [];
-    }
-
-    /**
-     * Seconds from Retry-After, or null when the header is absent or malformed (RFC 9110 §10.2.3: delay-seconds or
-     * an HTTP date in IMF-fixdate, RFC 850 or asctime form; dates are checked strictly, so a wrong weekday or an
-     * overflowing field is refused instead of being shifted by days).
-     */
-    private function retryAfter(ResponseInterface $response): ?int
-    {
-        $value = trim($response->getHeader('Retry-After')[0] ?? '');
-
-        if (preg_match('/\A\d+\z/', $value) === 1) {
-            $digits = ltrim($value, '0');
-
-            return \strlen($digits) > 9 ? self::MAX_RETRY_AFTER : (int) $digits;
-        }
-
-        $date = $this->httpDate($value);
-
-        return $date instanceof \DateTimeImmutable ? max(0, $date->getTimestamp() - $this->clock->now()->getTimestamp()) : null;
-    }
-
-    private function httpDate(string $value): ?DateTimeImmutable
-    {
-        $utc = new DateTimeZone('UTC');
-
-        foreach (['D, d M Y H:i:s \G\M\T', 'l, d-M-y H:i:s \G\M\T'] as $format) {
-            $date = DateTimeImmutable::createFromFormat('!' . $format, $value, $utc);
-            if ($date !== false && $date->format($format) === $value) {
-                return $date;
-            }
-        }
-
-        // asctime: "Wed Dec  9 10:02:00 2026", the day padded with a space.
-        $date = DateTimeImmutable::createFromFormat('!D M j H:i:s Y', (string) preg_replace('/ +/', ' ', $value), $utc);
-        if ($date === false) {
-            return null;
-        }
-
-        $asctime = $date->format('D M ') . str_pad($date->format('j'), 2, ' ', \STR_PAD_LEFT) . $date->format(' H:i:s Y');
-
-        return $asctime === $value ? $date : null;
     }
 
     /**

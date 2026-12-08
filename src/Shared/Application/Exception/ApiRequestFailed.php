@@ -28,6 +28,7 @@ abstract class ApiRequestFailed extends YandexDiskFailed implements OutcomeMayBe
      * @param array<array-key, mixed>  $payload        the decoded body, including undocumented fields
      * @param string                   $operation      "METHOD /path" of the request, without the query
      * @param bool                     $outcomeUnknown true when the request may have been applied
+     * @param int|null                 $retryAfter     seconds the server asked to wait (Retry-After of 429 and 503)
      */
     public function __construct(
         public readonly int $status,
@@ -37,17 +38,19 @@ abstract class ApiRequestFailed extends YandexDiskFailed implements OutcomeMayBe
         public readonly array $payload,
         string $operation,
         private readonly bool $outcomeUnknown = false,
+        public readonly ?int $retryAfter = null,
     ) {
         $this->operation = MessageText::clean($operation, 100);
         $details = rtrim(MessageText::clean($description ?? $apiMessage ?? '', 200), '. ');
 
         parent::__construct(\sprintf(
-            'Yandex Disk API: HTTP %d%s at %s: %s.%s%s',
+            'Yandex Disk API: HTTP %d%s at %s: %s.%s%s%s',
             $status,
             $error === null ? '' : ' ' . MessageText::clean($error, 100),
             $this->operation,
             $details === '' ? 'no details in the response' : $details,
             $outcomeUnknown ? ' The request may have been applied: check the state before repeating it.' : '',
+            $retryAfter === null ? '' : \sprintf(' Retry after %d s.', $retryAfter),
             $this->hint(),
         ), $status);
     }
