@@ -6,18 +6,21 @@ namespace Voyanara\YandexDisk\Disk\Infrastructure;
 
 use Generator;
 use Voyanara\YandexDisk\Disk\Application\Resources;
+use Voyanara\YandexDisk\Disk\Domain\CustomProperties;
 use Voyanara\YandexDisk\Disk\Domain\DiskResource;
+use Voyanara\YandexDisk\Disk\Domain\MediaType;
 use Voyanara\YandexDisk\Disk\Domain\Path;
 use Voyanara\YandexDisk\Disk\Domain\ResourceSort;
 use Voyanara\YandexDisk\Shared\Application\Exception\Conflict;
 use Voyanara\YandexDisk\Shared\Application\Exception\NotFound;
+use Voyanara\YandexDisk\Shared\Application\Exception\UnexpectedResponse;
 use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\ApiClient;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\Pages;
 
 /**
- * /v1/disk/resources: meta, create-folder, copy, move, delete (https://yandex.ru/dev/disk-api/doc/ru/reference/meta and
- * the neighbouring pages).
+ * /v1/disk/resources: meta, meta-add, all-files, recent-upload, create-folder, copy, move, delete
+ * (https://yandex.ru/dev/disk-api/doc/ru/reference/meta and the neighbouring pages).
  *
  * @internal
  */
@@ -25,6 +28,8 @@ final readonly class HttpResources implements Resources
 {
     private const string PATH = '/v1/disk/resources';
     private const string GET = 'GET ' . self::PATH;
+    private const string FILES = self::PATH . '/files';
+    private const string LAST_UPLOADED = self::PATH . '/last-uploaded';
     private const string FOLDER_EXISTS = 'DiskPathPointsToExistentDirectoryError';
     private const string PARENT_MISSING = 'DiskPathDoesntExistsError';
 
@@ -104,6 +109,82 @@ final readonly class HttpResources implements Resources
             'md5' => $md5 === null ? null : strtolower($md5),
         ]);
         $this->operations->settle($answer, 'DELETE ' . self::PATH);
+    }
+
+    public function setCustomProperties(string|Path $path, array $properties): DiskResource
+    {
+        $path = $this->path($path);
+        $change = CustomProperties::fromArray($properties);
+        $answer = $this->api->sendJson(
+            'PATCH',
+            self::PATH,
+            ['path' => $path->value, 'fields' => implode(',', ResourceMapper::FIELDS)],
+            ['custom_properties' => (object) $change->values],
+        );
+
+        return $this->mapper->resource($answer->data, 'PATCH ' . self::PATH);
+    }
+
+    public function files(array $mediaTypes = [], int $pageSize = 100): iterable
+    {
+        Pages::checkSize($pageSize);
+
+        return $this->filePages(MediaType::filter($mediaTypes), $pageSize);
+    }
+
+    public function lastUploaded(int $limit = 20, array $mediaTypes = []): array
+    {
+        Pages::checkSize($limit);
+        $operation = 'GET ' . self::LAST_UPLOADED;
+        $data = $this->api->getJson(self::LAST_UPLOADED, [
+            'limit' => $limit,
+            'media_type' => $this->mediaTypes(MediaType::filter($mediaTypes)),
+            'fields' => $this->itemFields(['limit']),
+        ]);
+
+        $items = $data['items'] ?? [];
+        if (!\is_array($items) || !array_is_list($items)) {
+            throw UnexpectedResponse::unknownValue($operation, 'items', get_debug_type($items));
+        }
+
+        return array_map(fn(mixed $item): DiskResource => $this->mapper->resource($item, $operation), $items);
+    }
+
+    /**
+     * @param list<string> $mediaTypes
+     *
+     * @return Generator<int, DiskResource>
+     */
+    private function filePages(array $mediaTypes, int $pageSize): Generator
+    {
+        // The list has no "total": the echoed limit and offset tell a capped page from the last one.
+        $fields = $this->itemFields(['limit', 'offset']);
+        $page = fn(int $offset, int $limit): array => Pages::page($this->api->getJson(self::FILES, [
+            'limit' => $limit,
+            'offset' => $offset,
+            'media_type' => $this->mediaTypes($mediaTypes),
+            'fields' => $fields,
+        ]));
+
+        foreach (Pages::items($page, $pageSize, 'GET ' . self::FILES) as $item) {
+            yield $this->mapper->resource($item, 'GET ' . self::FILES);
+        }
+    }
+
+    /**
+     * @param list<string> $counters
+     */
+    private function itemFields(array $counters): string
+    {
+        return implode(',', [...$counters, ...array_map(static fn(string $field): string => 'items.' . $field, ResourceMapper::FIELDS)]);
+    }
+
+    /**
+     * @param list<string> $mediaTypes
+     */
+    private function mediaTypes(array $mediaTypes): ?string
+    {
+        return $mediaTypes === [] ? null : implode(',', $mediaTypes);
     }
 
     /**

@@ -25,7 +25,8 @@ final readonly class DiskResource
      * @param string|null                            $md5              hex, files only
      * @param string|null                            $sha256           hex, files only
      * @param bool                                   $isPublished      whether the resource has a public link
-     * @param array<string, scalar|null>             $customProperties attributes set by the application
+     * @param array<array-key, scalar|null>          $customProperties attributes set by the application; a name made
+     *                                                                 of digits is an integer key in PHP
      * @param string|null                            $resourceId       stable identifier, survives renaming
      * @param int|null                               $revision         revision of the Disk at the last change
      *

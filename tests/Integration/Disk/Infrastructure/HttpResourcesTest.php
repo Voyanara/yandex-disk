@@ -528,6 +528,156 @@ final class HttpResourcesTest extends TestCase
         $this->resources(new FakeHttpClient())->get('/a/../b');
     }
 
+    public function test_sets_custom_properties_with_patch(): void
+    {
+        // spec/10-files.md, "Добавление метаинформации": PATCH with {"custom_properties": {...}}, answer Resource.
+        $http = new FakeHttpClient($this->json(200, $this->item('disk:/a.txt', 'file') + ['custom_properties' => ['foo' => '1', 'bar' => '2']]));
+
+        $file = $this->resources($http)->setCustomProperties('/a.txt', ['foo' => '1', 'bar' => '2', 'gone' => null]);
+
+        $request = $http->lastRequest();
+        self::assertSame('PATCH', $request->getMethod());
+        self::assertSame('/v1/disk/resources', $request->getUri()->getPath());
+        self::assertSame('{"custom_properties":{"foo":"1","bar":"2","gone":null}}', (string) $request->getBody());
+        parse_str($request->getUri()->getQuery(), $query);
+        self::assertSame('disk:/a.txt', $query['path'] ?? null);
+        self::assertSame(['foo' => '1', 'bar' => '2'], $file->customProperties);
+    }
+
+    /**
+     * @return iterable<string, array{array<array-key, mixed>}>
+     */
+    public static function invalid_properties(): iterable
+    {
+        yield 'nothing' => [[]];
+        yield 'empty key' => [['' => 'a']];
+        yield 'nested array' => [['a' => ['b' => 'c']]];
+        yield 'object' => [['a' => new \stdClass()]];
+        yield 'over 1024 characters' => [['a' => str_repeat('x', 1020)]];
+    }
+
+    /**
+     * @param array<array-key, mixed> $properties
+     */
+    #[DataProvider('invalid_properties')]
+    public function test_refuses_invalid_custom_properties_before_any_request(array $properties): void
+    {
+        $http = new FakeHttpClient();
+
+        try {
+            // @phpstan-ignore argument.type (invalid on purpose)
+            $this->resources($http)->setCustomProperties('/a.txt', $properties);
+            self::fail('Expected InvalidValue');
+        } catch (InvalidValue) {
+        }
+
+        self::assertSame([], $http->sent);
+    }
+
+    public function test_keeps_property_names_made_of_digits(): void
+    {
+        $http = new FakeHttpClient($this->json(200, $this->item('disk:/a.txt', 'file') + ['custom_properties' => ['2024' => 'x']]));
+
+        $file = $this->resources($http)->setCustomProperties('/a.txt', ['2024' => 'x']);
+
+        self::assertSame('{"custom_properties":{"2024":"x"}}', (string) $http->lastRequest()->getBody());
+        self::assertSame([2024 => 'x'], $file->customProperties);
+    }
+
+    public function test_counts_the_limit_of_custom_properties_in_characters(): void
+    {
+        // 1024 is the length of the object; multibyte letters count once.
+        $http = new FakeHttpClient($this->json(200, $this->item('disk:/a.txt', 'file')));
+        $value = str_repeat('я', 1024 - \strlen('{"a":""}'));
+
+        $this->resources($http)->setCustomProperties('/a.txt', ['a' => $value]);
+
+        self::assertCount(1, $http->sent);
+    }
+
+    public function test_lists_all_files_page_by_page(): void
+    {
+        // spec/10-files.md, "Плоский список": FilesResourceList without total; a short page is the last one.
+        $http = new FakeHttpClient(
+            $this->json(200, ['items' => [$this->item('disk:/a.png', 'file'), $this->item('disk:/b/c.png', 'file')], 'limit' => 2, 'offset' => 0]),
+            $this->json(200, ['items' => [$this->item('disk:/d.mp4', 'file')], 'limit' => 2, 'offset' => 2]),
+        );
+
+        $files = [...$this->resources($http)->files([MediaType::Image, MediaType::Video], 2)];
+
+        self::assertSame(['a.png', 'c.png', 'd.mp4'], array_map(static fn(DiskResource $file): string => $file->name, $files));
+        self::assertCount(2, $http->sent);
+        self::assertSame('/v1/disk/resources/files', $http->lastRequest()->getUri()->getPath());
+        parse_str($http->lastRequest()->getUri()->getQuery(), $query);
+        self::assertSame('image,video', $query['media_type'] ?? null);
+        self::assertSame('2', $query['offset'] ?? null);
+        self::assertSame('2', $query['limit'] ?? null);
+        self::assertIsString($query['fields'] ?? null);
+        self::assertStringContainsString('items.md5', $query['fields']);
+    }
+
+    public function test_lists_all_files_without_a_filter(): void
+    {
+        $http = new FakeHttpClient($this->json(200, ['items' => [], 'limit' => 100, 'offset' => 0]));
+
+        self::assertSame([], [...$this->resources($http)->files()]);
+        parse_str($http->lastRequest()->getUri()->getQuery(), $query);
+        self::assertArrayNotHasKey('media_type', $query);
+    }
+
+    public function test_reads_the_last_uploaded_files(): void
+    {
+        // spec/10-files.md, "Последние загруженные": LastUploadedResourceList, no offset.
+        $http = new FakeHttpClient($this->json(200, ['items' => [$this->item('disk:/new.txt', 'file'), $this->item('disk:/old.txt', 'file')], 'limit' => 5]));
+
+        $files = $this->resources($http)->lastUploaded(5, [MediaType::Document]);
+
+        self::assertSame(['new.txt', 'old.txt'], array_map(static fn(DiskResource $file): string => $file->name, $files));
+        self::assertSame('/v1/disk/resources/last-uploaded', $http->lastRequest()->getUri()->getPath());
+        parse_str($http->lastRequest()->getUri()->getQuery(), $query);
+        self::assertSame('5', $query['limit'] ?? null);
+        self::assertSame('document', $query['media_type'] ?? null);
+        self::assertArrayNotHasKey('offset', $query);
+    }
+
+    public function test_last_uploaded_items_must_be_a_list(): void
+    {
+        $this->expectException(UnexpectedResponse::class);
+
+        $this->resources(new FakeHttpClient($this->json(200, ['items' => 'none'])))->lastUploaded();
+    }
+
+    /**
+     * @return iterable<string, array{\Closure(HttpResources): mixed}>
+     */
+    public static function invalid_listings(): iterable
+    {
+        yield 'unknown media type in files' => [static fn(HttpResources $r): iterable => $r->files([MediaType::Unknown])];
+        yield 'page size 0' => [static fn(HttpResources $r): iterable => $r->files([], 0)];
+        yield 'unknown media type in last uploaded' => [static fn(HttpResources $r): array => $r->lastUploaded(20, [MediaType::Unknown])];
+        yield 'limit 0' => [static fn(HttpResources $r): array => $r->lastUploaded(0)];
+        yield 'limit over 10000' => [static fn(HttpResources $r): array => $r->lastUploaded(10_001)];
+        // @phpstan-ignore argument.type (invalid on purpose)
+        yield 'not a media type' => [static fn(HttpResources $r): array => $r->lastUploaded(20, ['image'])];
+    }
+
+    /**
+     * @param \Closure(HttpResources): mixed $call
+     */
+    #[DataProvider('invalid_listings')]
+    public function test_refuses_invalid_listing_options_at_once(\Closure $call): void
+    {
+        $http = new FakeHttpClient();
+
+        try {
+            $call($this->resources($http));
+            self::fail('Expected InvalidValue');
+        } catch (InvalidValue) {
+        }
+
+        self::assertSame([], $http->sent);
+    }
+
     private function resources(FakeHttpClient $http): HttpResources
     {
         $api = new ApiClient($http, new Psr17Factory(), AccessToken::fromString('y0_test_token'), new ErrorMapper($this->time));

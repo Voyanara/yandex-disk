@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SDK for the Yandex Disk REST API (`YandexDisk::create()`): Disk information, files and folders (metadata, listing,
   `exists`, folders, copy, move, delete), streaming uploads and downloads, the Trash, publications, public
   resources (also without a token: `YandexDisk::anonymous()`), asynchronous operations.
+- All 25 methods of a personal Disk, including custom properties (`setCustomProperties()`), the flat file list
+  (`files()`), recent uploads (`lastUploaded()`), upload by URL (`uploadFromUrl()`), access settings of published
+  resources (`settings()`, `changeSettings()` with `PublicAccess`, `availableSettings()`) and saving a public
+  resource to your Disk (`saveToDisk()`).
 - Retries on 429 and temporary failures with `Retry-After` and full jitter (`ExponentialBackoff`, `NoRetry`);
   changing requests are repeated only on 429, and `isOutcomeUnknown()` marks failures after which they may have been applied.
 - Waiting for asynchronous operations (`OperationFailed`, `OperationTimedOut`, `operations()->wait()`).

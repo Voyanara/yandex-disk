@@ -12,6 +12,8 @@ use Voyanara\YandexDisk\Shared\Application\Exception\ApiRequestFailed;
 use Voyanara\YandexDisk\Shared\Application\Exception\Conflict;
 use Voyanara\YandexDisk\Shared\Application\Exception\InsufficientStorage;
 use Voyanara\YandexDisk\Shared\Application\Exception\NotFound;
+use Voyanara\YandexDisk\Shared\Application\Exception\OperationFailed;
+use Voyanara\YandexDisk\Shared\Application\Exception\OperationTimedOut;
 use Voyanara\YandexDisk\Shared\Application\Exception\TransportFailed;
 use Voyanara\YandexDisk\Shared\Application\Exception\UnexpectedResponse;
 use Voyanara\YandexDisk\Shared\Application\Exception\UploadLimitExceeded;
@@ -75,4 +77,24 @@ interface Transfers
      * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse
      */
     public function downloadTo(string|Path $path, mixed $target): int;
+
+    /**
+     * Has the Disk download a file from the internet to $path and waits until it is done (up to the operation timeout
+     * of the SDK). The file never passes through your server. There is no overwrite: an existing file is a Conflict.
+     * The Disk does not try again when its download fails: that is an OperationFailed.
+     *
+     * @see https://yandex.ru/dev/disk-api/doc/ru/reference/upload-ext
+     *
+     * @param string $url             an http or https link without credentials in it; it is sent to the API, not
+     *                                fetched by the SDK
+     * @param bool   $followRedirects false makes the Disk stop at a redirect and download nothing
+     *
+     * @throws InvalidValue        for a malformed path or link
+     * @throws Conflict            when the file exists or the parent folder is missing
+     * @throws UploadLimitExceeded|InsufficientStorage
+     * @throws OperationFailed     when the Disk could not download the file
+     * @throws OperationTimedOut   when it is still downloading after the operation timeout
+     * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse
+     */
+    public function uploadFromUrl(string|Path $path, #[\SensitiveParameter] string $url, bool $followRedirects = true): void;
 }

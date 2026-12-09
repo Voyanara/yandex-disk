@@ -177,7 +177,7 @@ final readonly class YandexDisk
     {
         $streams = $this->requests instanceof StreamFactoryInterface ? $this->requests : Psr17FactoryDiscovery::findStreamFactory();
 
-        return new HttpTransfers($this->api, $this->transferClient, $streams);
+        return new HttpTransfers($this->api, $this->transferClient, $streams, $this->operations);
     }
 
     /**
@@ -202,7 +202,7 @@ final readonly class YandexDisk
      */
     public function publicResources(): PublicResources
     {
-        return new HttpPublicResources($this->api, $this->transferClient);
+        return new HttpPublicResources($this->api, $this->transferClient, $this->operations->settle(...));
     }
 
     /**

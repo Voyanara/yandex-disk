@@ -6,11 +6,16 @@ namespace Voyanara\YandexDisk\Publication\Application;
 
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
+use Voyanara\YandexDisk\Disk\Domain\Path;
 use Voyanara\YandexDisk\Disk\Domain\ResourceSort;
 use Voyanara\YandexDisk\Publication\Domain\PublicKey;
 use Voyanara\YandexDisk\Publication\Domain\PublicResource;
 use Voyanara\YandexDisk\Shared\Application\Exception\ApiRequestFailed;
+use Voyanara\YandexDisk\Shared\Application\Exception\Conflict;
+use Voyanara\YandexDisk\Shared\Application\Exception\InsufficientStorage;
 use Voyanara\YandexDisk\Shared\Application\Exception\NotFound;
+use Voyanara\YandexDisk\Shared\Application\Exception\OperationFailed;
+use Voyanara\YandexDisk\Shared\Application\Exception\OperationTimedOut;
 use Voyanara\YandexDisk\Shared\Application\Exception\TransportFailed;
 use Voyanara\YandexDisk\Shared\Application\Exception\UnexpectedResponse;
 use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
@@ -59,4 +64,23 @@ interface PublicResources
      * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse
      */
     public function downloadTo(string|PublicKey $key, ?string $path, mixed $target): int;
+
+    /**
+     * Saves a published file (or a file inside a published folder, by $path) to your own Disk and waits until it is
+     * done. Needs a token: with YandexDisk::anonymous() the API answers Unauthorized.
+     *
+     * @see https://yandex.ru/dev/disk-api/doc/ru/reference/public#save
+     *
+     * @param string|null      $name   the name to save under; the original name by default
+     * @param string|Path|null $folder where to save; the Downloads folder of the Disk by default
+     *                                 (DiskInfo::$systemFolders["downloads"])
+     *
+     * @throws InvalidValue      for a malformed key, path, name or folder
+     * @throws NotFound
+     * @throws Conflict          when something with this name is already there, or the folder is missing
+     * @throws InsufficientStorage
+     * @throws OperationFailed|OperationTimedOut
+     * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse
+     */
+    public function saveToDisk(string|PublicKey $key, ?string $path = null, ?string $name = null, string|Path|null $folder = null): void;
 }

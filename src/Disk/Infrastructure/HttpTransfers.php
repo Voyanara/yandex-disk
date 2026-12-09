@@ -8,6 +8,7 @@ use Psr\Http\Message\StreamFactoryInterface;
 use Psr\Http\Message\StreamInterface;
 use Voyanara\YandexDisk\Disk\Application\Transfers;
 use Voyanara\YandexDisk\Disk\Domain\Path;
+use Voyanara\YandexDisk\Disk\Domain\SourceUrl;
 use Voyanara\YandexDisk\Disk\Domain\UploadStatus;
 use Voyanara\YandexDisk\Shared\Application\Exception\UnexpectedResponse;
 use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
@@ -30,7 +31,20 @@ final readonly class HttpTransfers implements Transfers
         private ApiClient $api,
         private TransferClient $transfers,
         private StreamFactoryInterface $streams,
+        private HttpOperations $operations,
     ) {}
+
+    public function uploadFromUrl(string|Path $path, #[\SensitiveParameter] string $url, bool $followRedirects = true): void
+    {
+        $path = $this->path($path);
+        $source = SourceUrl::fromString($url);
+        $answer = $this->api->send('POST', self::UPLOAD, [
+            'url' => $source->value(),
+            'path' => $path->value,
+            'disable_redirects' => $followRedirects ? null : true,
+        ]);
+        $this->operations->settle($answer, 'POST ' . self::UPLOAD);
+    }
 
     public function upload(string|Path $path, mixed $contents, bool $overwrite = false): UploadStatus
     {

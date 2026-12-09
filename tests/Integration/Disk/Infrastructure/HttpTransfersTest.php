@@ -10,8 +10,10 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Voyanara\YandexDisk\Disk\Domain\UploadStatus;
+use Voyanara\YandexDisk\Disk\Infrastructure\HttpOperations;
 use Voyanara\YandexDisk\Disk\Infrastructure\HttpTransfers;
 use Voyanara\YandexDisk\Shared\Application\Exception\Conflict;
+use Voyanara\YandexDisk\Shared\Application\Exception\OperationFailed;
 use Voyanara\YandexDisk\Shared\Application\Exception\TransportFailed;
 use Voyanara\YandexDisk\Shared\Application\Exception\UnexpectedResponse;
 use Voyanara\YandexDisk\Shared\Application\NoRetry;
@@ -20,6 +22,7 @@ use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\ApiClient;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\ErrorMapper;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\TransferClient;
+use Voyanara\YandexDisk\Tests\Support\AssertsNoSecretLeak;
 use Voyanara\YandexDisk\Tests\Support\ChunkOnlyStream;
 use Voyanara\YandexDisk\Tests\Support\FakeHttpClient;
 use Voyanara\YandexDisk\Tests\Support\SteppingTime;
@@ -30,8 +33,11 @@ use Voyanara\YandexDisk\Tests\Support\SteppingTime;
  */
 final class HttpTransfersTest extends TestCase
 {
+    use AssertsNoSecretLeak;
+
     private const string UPLOAD_LINK = 'https://uploader811mbaeji.disk.yandex.net/upload-target/20261208T234812.secret';
     private const string DOWNLOAD_LINK = 'https://downloader.disk.yandex.ru/disk/0a9a5018/secret?uid=1';
+    private const string OPERATION = 'https://cloud-api.yandex.net/v1/disk/operations?id=33ca7d03ab21ct41b4a40182e78d828a';
 
     public function test_uploads_in_two_steps(): void
     {
@@ -315,16 +321,97 @@ final class HttpTransfersTest extends TestCase
         $this->transfers(new FakeHttpClient($this->link(self::DOWNLOAD_LINK, 'GET'), new Response(200, [], 'x')))->downloadTo('/a.txt', $target);
     }
 
+    public function test_saves_a_file_from_the_internet_and_waits_for_it(): void
+    {
+        // spec/10-files.md, "Сохранение файла из интернета": POST /upload with url and path, always 202 and a Link.
+        $http = new FakeHttpClient(
+            $this->operation(202, self::OPERATION),
+            $this->operation(200, null, 'in-progress'),
+            $this->operation(200, null, 'success'),
+        );
+
+        $this->transfers($http)->uploadFromUrl('/photos/cat.png', 'https://example.com/cat.png?sig=secret');
+
+        $request = $http->sent[0]['request'];
+        self::assertSame('POST', $request->getMethod());
+        self::assertSame('/v1/disk/resources/upload', $request->getUri()->getPath());
+        parse_str($request->getUri()->getQuery(), $query);
+        self::assertSame(['url' => 'https://example.com/cat.png?sig=secret', 'path' => 'disk:/photos/cat.png'], $query);
+        self::assertCount(3, $http->sent);
+        self::assertSame(self::OPERATION, (string) $http->lastRequest()->getUri());
+    }
+
+    public function test_can_refuse_redirects_of_the_source(): void
+    {
+        $http = new FakeHttpClient($this->operation(202, self::OPERATION), $this->operation(200, null, 'success'));
+
+        $this->transfers($http)->uploadFromUrl('/cat.png', 'http://example.com/cat.png', followRedirects: false);
+
+        parse_str($http->sent[0]['request']->getUri()->getQuery(), $query);
+        self::assertSame('true', $query['disable_redirects'] ?? null);
+    }
+
+    public function test_a_failed_download_by_the_disk_is_an_operation_failure_without_the_link(): void
+    {
+        $http = new FakeHttpClient($this->operation(202, self::OPERATION), $this->operation(200, null, 'failed'));
+
+        try {
+            $this->transfers($http)->uploadFromUrl('/cat.png', 'https://example.com/cat.png?sig=secret');
+            self::fail('Expected OperationFailed');
+        } catch (OperationFailed $e) {
+            self::assertStringNotContainsString('secret', $e->getMessage());
+            self::assertTraceHasNoSecret($e, 'sig=secret');
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function bad_source_urls(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'ftp' => ['ftp://example.com/a.png'];
+        yield 'no scheme' => ['example.com/a.png'];
+        yield 'no host' => ['https:///a.png'];
+        yield 'space' => ['https://example.com/a b.png'];
+        yield 'line break' => ["https://example.com/a.png\r\nX: y"];
+        yield 'credentials' => ['https://user:pass@example.com/a.png'];
+    }
+
+    #[DataProvider('bad_source_urls')]
+    public function test_refuses_a_bad_source_url_before_any_request(string $url): void
+    {
+        $http = new FakeHttpClient();
+
+        try {
+            $this->transfers($http)->uploadFromUrl('/a.png', $url);
+            self::fail('Expected InvalidValue');
+        } catch (InvalidValue $e) {
+            self::assertStringNotContainsString('pass', $e->getMessage());
+        }
+
+        self::assertSame([], $http->sent);
+    }
+
+    private function operation(int $status, ?string $href, ?string $state = null): Response
+    {
+        $data = $state === null ? ['href' => $href, 'method' => 'GET', 'templated' => false] : ['status' => $state];
+
+        return new Response($status, ['Content-Type' => 'application/json'], json_encode($data, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES));
+    }
+
     private function transfers(FakeHttpClient $http): HttpTransfers
     {
         $time = new SteppingTime();
         $factory = new Psr17Factory();
         $errors = new ErrorMapper($time);
+        $api = new ApiClient($http, $factory, AccessToken::fromString('y0_test_token'), $errors);
 
         return new HttpTransfers(
-            new ApiClient($http, $factory, AccessToken::fromString('y0_test_token'), $errors),
+            $api,
             new TransferClient($http, $factory, $errors, new NoRetry(), $time, $time),
             $factory,
+            new HttpOperations($api, $time, $time),
         );
     }
 

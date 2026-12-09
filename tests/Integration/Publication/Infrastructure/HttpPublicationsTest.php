@@ -9,6 +9,8 @@ use Nyholm\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Voyanara\YandexDisk\Disk\Domain\ResourceType;
+use Voyanara\YandexDisk\Publication\Domain\PublicAccess;
+use Voyanara\YandexDisk\Publication\Domain\PublicRight;
 use Voyanara\YandexDisk\Publication\Domain\PublishedResource;
 use Voyanara\YandexDisk\Publication\Infrastructure\HttpPublications;
 use Voyanara\YandexDisk\Shared\Application\Exception\NotFound;
@@ -174,6 +176,227 @@ final class HttpPublicationsTest extends TestCase
         $this->expectException(InvalidValue::class);
 
         $this->publications(new FakeHttpClient())->list(pageSize: 10_001);
+    }
+
+    public function test_reads_access_settings(): void
+    {
+        // spec/20-publish-public-trash.md, "Получение списка всех настроек доступа": the example of the docs.
+        $http = new FakeHttpClient($this->json(200, [
+            'accesses' => [
+                ['id' => 1130000066112015, 'type' => 'user', 'rights' => ['read'], 'org_id' => 8012499],
+                ['id' => 32, 'type' => 'group', 'rights' => ['write'], 'org_id' => 8012499],
+                ['rights' => ['read_with_password_without_download'], 'org_id' => 8012499, 'type' => 'macro', 'macros' => ['employees']],
+                ['id' => '99999999999999999999', 'type' => 'outer_user', 'rights' => ['comment']],
+            ],
+            'available_until' => null,
+            'password' => 'absde',
+        ]));
+
+        $settings = $this->publications($http)->settings('/bar/photo.png');
+
+        self::assertNull($settings->availableUntil);
+        self::assertTrue($settings->hasPassword);
+        self::assertCount(4, $settings->accesses);
+        [$user, $group, $macro, $outer] = $settings->accesses;
+        self::assertSame(['user', '1130000066112015', PublicRight::Read, 8012499], [$user->type, $user->id, $user->right, $user->orgId]);
+        self::assertSame(['group', '32', PublicRight::Write], [$group->type, $group->id, $group->right]);
+        self::assertSame(['macro', 'employees', PublicRight::ReadWithPasswordWithoutDownload], [$macro->type, $macro->macro, $macro->right]);
+        self::assertSame(['outer_user', '99999999999999999999', PublicRight::Unknown], [$outer->type, $outer->id, $outer->right]);
+        self::assertSame('/v1/disk/public/resources/public-settings', $http->lastRequest()->getUri()->getPath());
+        parse_str($http->lastRequest()->getUri()->getQuery(), $query);
+        self::assertSame(['path' => 'disk:/bar/photo.png', 'allow_address_access' => 'true'], $query);
+    }
+
+    public function test_the_password_stays_out_of_the_settings(): void
+    {
+        $settings = $this->publications(new FakeHttpClient($this->json(200, ['available_until' => 604800, 'password' => 'absde'])))->settings('/a');
+
+        self::assertSame(604800, $settings->availableUntil);
+        self::assertSame([], $settings->accesses);
+        self::assertStringNotContainsString('absde', print_r($settings, true));
+    }
+
+    public function test_settings_without_a_password(): void
+    {
+        $settings = $this->publications(new FakeHttpClient($this->json(200, ['available_until' => null])))->settings('/a');
+
+        self::assertFalse($settings->hasPassword);
+    }
+
+    /**
+     * @return iterable<string, array{array<array-key, mixed>}>
+     */
+    public static function broken_settings(): iterable
+    {
+        yield 'accesses not a list' => [['accesses' => 'all']];
+        yield 'access not an object' => [['accesses' => ['all']]];
+    }
+
+    /**
+     * @param array<array-key, mixed> $answer
+     */
+    #[DataProvider('broken_settings')]
+    public function test_broken_settings_are_unexpected(array $answer): void
+    {
+        $this->expectException(UnexpectedResponse::class);
+
+        $this->publications(new FakeHttpClient($this->json(200, $answer)))->settings('/a');
+    }
+
+    public function test_changes_access_settings(): void
+    {
+        // spec/20-publish-public-trash.md, "Изменение настроек": PATCH without the public_settings wrapper; accesses
+        // count only with allow_address_access=true.
+        $http = new FakeHttpClient(new Response(200, [], ''));
+
+        $this->publications($http)->changeSettings('/bar', 604800, 'A12345', [
+            PublicAccess::employees(999, PublicRight::ReadWithPassword),
+            PublicAccess::user('1130000065996970', PublicRight::Read),
+            PublicAccess::group(100, PublicRight::Write),
+            PublicAccess::department(0, PublicRight::Read),
+            PublicAccess::everyone(PublicRight::ReadWithoutDownload),
+        ]);
+
+        $request = $http->lastRequest();
+        self::assertSame('PATCH', $request->getMethod());
+        self::assertSame('/v1/disk/public/resources/public-settings', $request->getUri()->getPath());
+        parse_str($request->getUri()->getQuery(), $query);
+        self::assertSame(['path' => 'disk:/bar', 'allow_address_access' => 'true'], $query);
+        self::assertSame(
+            '{"available_until":604800,"password":"A12345","accesses":['
+            . '{"type":"macro","macros":["employees"],"org_id":999,"rights":["read_with_password"]},'
+            . '{"type":"user","id":1130000065996970,"rights":["read"]},'
+            . '{"type":"group","id":100,"rights":["write"]},'
+            . '{"type":"department","id":0,"rights":["read"]},'
+            . '{"type":"macro","macros":["all"],"rights":["read_without_download"]}]}',
+            (string) $request->getBody(),
+        );
+    }
+
+    public function test_odd_access_entries_do_not_break_the_settings(): void
+    {
+        // The PATCH example of the docs sends "rights": []; such an entry may come back.
+        $settings = $this->publications(new FakeHttpClient($this->json(200, ['accesses' => [
+            ['type' => 'user', 'id' => 5, 'rights' => []],
+            ['rights' => ['read']],
+        ]])))->settings('/a');
+
+        self::assertSame([PublicRight::Unknown, PublicRight::Read], [$settings->accesses[0]->right, $settings->accesses[1]->right]);
+        self::assertSame('unknown', $settings->accesses[1]->type);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function odd_change_answers(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'text' => ['OK'];
+        yield 'a JSON list' => ['[{"a":1}]'];
+        yield 'a JSON string' => ['"done"'];
+    }
+
+    #[DataProvider('odd_change_answers')]
+    public function test_any_success_body_of_a_change_is_fine(string $body): void
+    {
+        // The answer of PATCH public-settings is not documented: once it is 2xx, the change is applied.
+        $http = new FakeHttpClient(new Response(200, [], $body));
+
+        $this->publications($http)->changeSettings('/bar', availableUntil: 60);
+
+        self::assertCount(1, $http->sent);
+    }
+
+    public function test_changes_only_the_lifetime_without_address_access(): void
+    {
+        $http = new FakeHttpClient(new Response(200, [], '{}'));
+
+        $this->publications($http)->changeSettings('/bar', availableUntil: 0);
+
+        parse_str($http->lastRequest()->getUri()->getQuery(), $query);
+        self::assertSame(['path' => 'disk:/bar'], $query);
+        self::assertSame('{"available_until":0}', (string) $http->lastRequest()->getBody());
+    }
+
+    public function test_the_password_stays_out_of_traces(): void
+    {
+        try {
+            $this->publications(new FakeHttpClient($this->json(404, ['error' => 'DiskNotFoundError'])))->changeSettings('/bar', password: 'Secret-Pass-42', accesses: [PublicAccess::everyone(PublicRight::ReadWithPassword)]);
+            self::fail('Expected NotFound');
+        } catch (NotFound $e) {
+            self::assertTraceHasNoSecret($e, 'Secret-Pass-42');
+        }
+    }
+
+    /**
+     * @return iterable<string, array{\Closure(HttpPublications): void}>
+     */
+    public static function invalid_changes(): iterable
+    {
+        yield 'nothing' => [static fn(HttpPublications $p) => $p->changeSettings('/a')];
+        yield 'negative lifetime' => [static fn(HttpPublications $p) => $p->changeSettings('/a', -1)];
+        yield 'empty password' => [static fn(HttpPublications $p) => $p->changeSettings('/a', password: '')];
+        // @phpstan-ignore argument.type (invalid on purpose)
+        yield 'not an access' => [static fn(HttpPublications $p) => $p->changeSettings('/a', accesses: [['type' => 'macro']])];
+        yield 'password right without a password' => [static fn(HttpPublications $p) => $p->changeSettings('/a', accesses: [PublicAccess::everyone(PublicRight::ReadWithPassword)])];
+        yield 'password not in UTF-8' => [static fn(HttpPublications $p) => $p->changeSettings('/a', password: "\xC3\x28")];
+        yield 'unknown right read back' => [static fn(HttpPublications $p) => $p->changeSettings('/a', accesses: [PublicAccess::fromApi('user', PublicRight::Unknown, '5', null, null)])];
+        yield 'unknown type read back' => [static fn(HttpPublications $p) => $p->changeSettings('/a', accesses: [PublicAccess::fromApi('outer_user', PublicRight::Read, '5', null, null)])];
+    }
+
+    /**
+     * @param \Closure(HttpPublications): void $change
+     */
+    #[DataProvider('invalid_changes')]
+    public function test_refuses_an_invalid_change_before_any_request(\Closure $change): void
+    {
+        $http = new FakeHttpClient();
+
+        try {
+            $change($this->publications($http));
+            self::fail('Expected InvalidValue');
+        } catch (InvalidValue) {
+        }
+
+        self::assertSame([], $http->sent);
+    }
+
+    public function test_reads_available_settings(): void
+    {
+        // spec/20-publish-public-trash.md, "Получение списка своих настроек": the example of the docs.
+        $http = new FakeHttpClient($this->json(200, [
+            'permissions' => ['read', 'read_with_password', 'read_with_password_without_download', 'read_without_download', 'write', 'comment'],
+            'address_access_sharing' => 'all',
+            'use_sharing' => true,
+            'macro_sharing' => 'all',
+            'default' => [],
+        ]));
+
+        $available = $this->publications($http)->availableSettings('/bar/photo.png');
+
+        self::assertSame([PublicRight::Read, PublicRight::ReadWithPassword, PublicRight::ReadWithPasswordWithoutDownload, PublicRight::ReadWithoutDownload, PublicRight::Write, PublicRight::Unknown], $available->permissions);
+        self::assertTrue($available->allows(PublicRight::Write));
+        self::assertSame('all', $available->addressAccessSharing);
+        self::assertTrue($available->useSharing);
+        self::assertSame('all', $available->macroSharing);
+        self::assertSame(['default' => []], $available->extra);
+        self::assertSame('/v1/disk/public/resources/public-settings/available-settings', $http->lastRequest()->getUri()->getPath());
+    }
+
+    public function test_available_settings_may_be_sparse(): void
+    {
+        $available = $this->publications(new FakeHttpClient($this->json(200, [])))->availableSettings('/a');
+
+        self::assertSame([], $available->permissions);
+        self::assertFalse($available->allows(PublicRight::Read));
+        self::assertNull($available->useSharing);
+    }
+
+    public function test_permissions_that_are_not_a_list_are_unexpected(): void
+    {
+        $this->expectException(UnexpectedResponse::class);
+
+        $this->publications(new FakeHttpClient($this->json(200, ['permissions' => 'read'])))->availableSettings('/a');
     }
 
     private function publications(FakeHttpClient $http): HttpPublications

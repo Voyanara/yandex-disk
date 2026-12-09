@@ -13,10 +13,13 @@ use Psr\Http\Message\StreamInterface;
 use RuntimeException;
 use Voyanara\YandexDisk\Disk\Application\Resources;
 use Voyanara\YandexDisk\Disk\Application\Transfers;
+use Voyanara\YandexDisk\Disk\Domain\CustomProperties;
 use Voyanara\YandexDisk\Disk\Domain\DiskResource;
+use Voyanara\YandexDisk\Disk\Domain\MediaType;
 use Voyanara\YandexDisk\Disk\Domain\Path;
 use Voyanara\YandexDisk\Disk\Domain\ResourceSort;
 use Voyanara\YandexDisk\Disk\Domain\ResourceType;
+use Voyanara\YandexDisk\Disk\Domain\SourceUrl;
 use Voyanara\YandexDisk\Disk\Domain\UploadStatus;
 use Voyanara\YandexDisk\Shared\Application\Exception\ApiError;
 use Voyanara\YandexDisk\Shared\Application\Exception\Conflict;
@@ -31,7 +34,9 @@ use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
  *     $service = new BackupService($disk, $disk); // needs Resources and Transfers
  *
  * Differences from the real Disk: "disk:/" and "app:/" are two separate trees; deleting never uses a Trash; folders
- * cannot be downloaded (the real Disk sends a zip); MIME types come from a short list of extensions.
+ * cannot be downloaded (the real Disk sends a zip); MIME and media types come from a short list of extensions;
+ * uploadFromUrl() checks the link and then refuses (nothing is fetched from the internet); files() lists both trees, while
+ * the real Disk with a token limited to the application folder lists only that folder.
  */
 final class InMemoryDisk implements Resources, Transfers
 {
@@ -49,8 +54,29 @@ final class InMemoryDisk implements Resources, Transfers
         'zip' => 'application/zip', 'gz' => 'application/gzip', 'sql' => 'application/sql',
     ];
 
+    /**
+     * Media types of the extensions above. Seen on the live API (08.12.2026): txt is a document, md5 is text, a file
+     * without an extension is executable; the rest is a best guess.
+     */
+    private const array MEDIA_TYPES = [
+        'txt' => MediaType::Document, 'md5' => MediaType::Text, 'csv' => MediaType::Spreadsheet, 'md' => MediaType::Text,
+        'html' => MediaType::Web, 'css' => MediaType::Web, 'js' => MediaType::Development, 'json' => MediaType::Development,
+        'xml' => MediaType::Development, 'svg' => MediaType::Image, 'png' => MediaType::Image, 'jpg' => MediaType::Image,
+        'jpeg' => MediaType::Image, 'gif' => MediaType::Image, 'webp' => MediaType::Image, 'pdf' => MediaType::Document,
+        'zip' => MediaType::Compressed, 'gz' => MediaType::Compressed, 'sql' => MediaType::Development,
+        'mp4' => MediaType::Video, 'mp3' => MediaType::Audio,
+    ];
+
     /** @var array<string, array{type: ResourceType, content: string, created: DateTimeImmutable, modified: DateTimeImmutable}> */
     private array $nodes = [];
+
+    /** @var array<string, array<array-key, scalar|null>> custom properties by path */
+    private array $properties = [];
+
+    /** @var array<string, int> order of uploads by path, for lastUploaded() */
+    private array $uploads = [];
+
+    private int $uploadCount = 0;
 
     private readonly StreamFactoryInterface $streams;
 
@@ -68,9 +94,7 @@ final class InMemoryDisk implements Resources, Transfers
 
     public function list(string|Path $folder, ?ResourceSort $sort = null, int $pageSize = 100): iterable
     {
-        if ($pageSize < 1 || $pageSize > 10_000) {
-            throw new InvalidValue(\sprintf('Invalid page size %d: expected 1 to 10000.', $pageSize));
-        }
+        $this->checkLimit($pageSize, 'page size');
 
         $folder = $this->path($folder);
 
@@ -142,6 +166,13 @@ final class InMemoryDisk implements Resources, Transfers
         $to = $this->path($to);
         $this->duplicate($from, $to, $overwrite, 'POST /v1/disk/resources/move');
         if (!$from->equals($to)) {
+            foreach ($this->uploads as $key => $order) {
+                $source = Path::fromString($key);
+                if ($source->equals($from) || $source->isInside($from)) {
+                    $this->uploads[$to->value . substr($key, \strlen($from->value))] = $order;
+                }
+            }
+
             $this->remove($from);
         }
     }
@@ -172,6 +203,50 @@ final class InMemoryDisk implements Resources, Transfers
         $this->remove($path);
     }
 
+    public function setCustomProperties(string|Path $path, array $properties): DiskResource
+    {
+        $path = $this->path($path);
+        $change = CustomProperties::fromArray($properties);
+        $node = $this->node($path, 'PATCH /v1/disk/resources');
+        $this->properties[$path->value] = $change->applyTo($this->properties[$path->value] ?? []);
+
+        return $this->resource($path, $node);
+    }
+
+    public function files(array $mediaTypes = [], int $pageSize = 100): iterable
+    {
+        $this->checkLimit($pageSize, 'page size');
+        $types = MediaType::filter($mediaTypes);
+        $files = [];
+        foreach ($this->nodes as $key => $node) {
+            $file = $this->resource(Path::fromString($key), $node);
+            if ($file->isFile() && ($types === [] || \in_array($file->mediaType?->value, $types, true))) {
+                $files[] = $file;
+            }
+        }
+
+        usort($files, static fn(DiskResource $a, DiskResource $b): int => [$a->name, $a->path->value] <=> [$b->name, $b->path->value]);
+
+        return (static fn(): \Generator => yield from $files)();
+    }
+
+    public function lastUploaded(int $limit = 20, array $mediaTypes = []): array
+    {
+        $this->checkLimit($limit, 'limit');
+        $types = MediaType::filter($mediaTypes);
+        $order = $this->uploads;
+        arsort($order);
+        $files = [];
+        foreach (array_keys($order) as $key) {
+            $file = $this->resource(Path::fromString($key), $this->nodes[$key]);
+            if ($types === [] || \in_array($file->mediaType?->value, $types, true)) {
+                $files[] = $file;
+            }
+        }
+
+        return \array_slice($files, 0, $limit);
+    }
+
     public function upload(string|Path $path, mixed $contents, bool $overwrite = false): UploadStatus
     {
         $path = $this->path($path);
@@ -188,8 +263,20 @@ final class InMemoryDisk implements Resources, Transfers
 
         $now = $this->now();
         $this->nodes[$path->value] = ['type' => ResourceType::File, 'content' => $body, 'created' => $existing['created'] ?? $now, 'modified' => $now];
+        $this->uploads[$path->value] = ++$this->uploadCount;
 
         return UploadStatus::Stored;
+    }
+
+    /**
+     * @throws LogicException always: InMemoryDisk fetches nothing from the internet
+     */
+    public function uploadFromUrl(string|Path $path, #[\SensitiveParameter] string $url, bool $followRedirects = true): void
+    {
+        $this->path($path);
+        SourceUrl::fromString($url);
+
+        throw new LogicException('InMemoryDisk cannot download from the internet: upload the contents instead.');
     }
 
     public function download(string|Path $path): StreamInterface
@@ -242,7 +329,11 @@ final class InMemoryDisk implements Resources, Transfers
         foreach ($this->nodes as $key => $node) {
             $source = Path::fromString($key);
             if ($source->equals($from) || $source->isInside($from)) {
-                $copies[$to->value . substr($key, \strlen($from->value))] = $node;
+                $target = $to->value . substr($key, \strlen($from->value));
+                $copies[$target] = $node;
+                if (isset($this->properties[$key])) {
+                    $this->properties[$target] = $this->properties[$key];
+                }
             }
         }
 
@@ -254,7 +345,7 @@ final class InMemoryDisk implements Resources, Transfers
         foreach (array_keys($this->nodes) as $key) {
             $node = Path::fromString($key);
             if ($node->equals($path) || $node->isInside($path)) {
-                unset($this->nodes[$key]);
+                unset($this->nodes[$key], $this->properties[$key], $this->uploads[$key]);
             }
         }
     }
@@ -308,8 +399,10 @@ final class InMemoryDisk implements Resources, Transfers
             modified: $node['modified'],
             size: $file ? \strlen($node['content']) : null,
             mimeType: $file ? self::MIME_TYPES[$extension] ?? 'application/octet-stream' : null,
+            mediaType: $file ? self::MEDIA_TYPES[$extension] ?? MediaType::Executable : null,
             md5: $file ? md5($node['content']) : null,
             sha256: $file ? hash('sha256', $node['content']) : null,
+            customProperties: $this->properties[$path->value] ?? [],
         );
     }
 
@@ -322,6 +415,16 @@ final class InMemoryDisk implements Resources, Transfers
             'size' => $resource->size ?? 0,
             default => $resource->name,
         };
+    }
+
+    /**
+     * @throws InvalidValue
+     */
+    private function checkLimit(int $value, string $name): void
+    {
+        if ($value < 1 || $value > 10_000) {
+            throw new InvalidValue(\sprintf('Invalid %s %d: expected 1 to 10000.', $name, $value));
+        }
     }
 
     private function conflict(string $error, Path $path, string $operation): Conflict

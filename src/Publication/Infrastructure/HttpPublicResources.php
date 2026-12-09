@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Voyanara\YandexDisk\Publication\Infrastructure;
 
+use Closure;
 use Generator;
 use Psr\Http\Message\StreamInterface;
 use Voyanara\YandexDisk\Disk\Domain\MediaType;
@@ -15,6 +16,7 @@ use Voyanara\YandexDisk\Publication\Domain\PublicKey;
 use Voyanara\YandexDisk\Publication\Domain\PublicResource;
 use Voyanara\YandexDisk\Shared\Application\Exception\UnexpectedResponse;
 use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
+use Voyanara\YandexDisk\Shared\Infrastructure\Http\ApiAnswer;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\ApiClient;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\DownloadSink;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\JsonFields;
@@ -34,12 +36,29 @@ final readonly class HttpPublicResources implements PublicResources
 {
     private const string PATH = '/v1/disk/public/resources';
     private const string GET = 'GET ' . self::PATH;
+    private const string SAVE = self::PATH . '/save-to-disk';
     private const array FIELDS = ['path', 'type', 'name', 'created', 'modified', 'size', 'mime_type', 'media_type', 'md5', 'sha256'];
 
+    /**
+     * @param Closure(ApiAnswer, string): void $settle waits for the operation of a 202 answer; given by YandexDisk, so
+     *                                                this module does not depend on the Disk module
+     */
     public function __construct(
         private ApiClient $api,
         private TransferClient $transfers,
+        private Closure $settle,
     ) {}
+
+    public function saveToDisk(#[\SensitiveParameter] string|PublicKey $key, ?string $path = null, ?string $name = null, string|Path|null $folder = null): void
+    {
+        $query = [
+            ...$this->query($this->key($key), $this->inner($path)),
+            'name' => $name === null ? null : $this->name($name),
+            'save_path' => $folder === null ? null : $this->folder($folder)->value,
+        ];
+        $answer = $this->api->send('POST', self::SAVE, $query);
+        ($this->settle)($answer, 'POST ' . self::SAVE);
+    }
 
     public function get(#[\SensitiveParameter] string|PublicKey $key, ?string $path = null): PublicResource
     {
@@ -109,6 +128,28 @@ final readonly class HttpPublicResources implements PublicResources
     private function key(#[\SensitiveParameter] string|PublicKey $key): PublicKey
     {
         return $key instanceof PublicKey ? $key : PublicKey::fromString($key);
+    }
+
+    /**
+     * A file name: one segment of a Disk path.
+     *
+     * @throws InvalidValue
+     */
+    private function name(string $name): string
+    {
+        if ($name === '' || str_contains($name, '/') || Path::fromString('disk:/' . $name)->name() !== $name) {
+            throw new InvalidValue('Invalid name: expected one file name without "/".');
+        }
+
+        return $name;
+    }
+
+    /**
+     * @throws InvalidValue
+     */
+    private function folder(string|Path $folder): Path
+    {
+        return $folder instanceof Path ? $folder : Path::fromString($folder);
     }
 
     /**

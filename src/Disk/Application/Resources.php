@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Voyanara\YandexDisk\Disk\Application;
 
 use Voyanara\YandexDisk\Disk\Domain\DiskResource;
+use Voyanara\YandexDisk\Disk\Domain\MediaType;
 use Voyanara\YandexDisk\Disk\Domain\Path;
 use Voyanara\YandexDisk\Disk\Domain\ResourceSort;
 use Voyanara\YandexDisk\Shared\Application\Exception\ApiRequestFailed;
@@ -108,4 +109,53 @@ interface Resources
      * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse
      */
     public function delete(string|Path $path, bool $permanently = false, ?string $md5 = null): void;
+
+    /**
+     * Sets custom properties of a file or folder: they are added to the existing ones, a key with null is removed.
+     * Values are strings, numbers or booleans; the whole JSON object of the request may take up to 1024 characters.
+     * The properties come back in DiskResource::$customProperties of every listing.
+     *
+     * @see https://yandex.ru/dev/disk-api/doc/ru/reference/meta-add
+     *
+     * @param array<array-key, string|int|float|bool|null> $properties a name made of digits may be an integer key
+     *
+     * @return DiskResource the resource after the change
+     *
+     * @throws InvalidValue for a malformed path, no properties, an empty key, a value that is not a scalar or null,
+     *                      or more than 1024 characters
+     * @throws NotFound
+     * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse
+     */
+    public function setCustomProperties(string|Path $path, array $properties): DiskResource;
+
+    /**
+     * Every file of the Disk (or of the application folder, for a token limited to it) as a flat list, read lazily
+     * page by page. The API sorts it by name.
+     *
+     * @see https://yandex.ru/dev/disk-api/doc/ru/reference/all-files
+     *
+     * @param list<MediaType> $mediaTypes only files of these types; empty for all
+     * @param int             $pageSize   items per request, 1 to 10000
+     *
+     * @return iterable<int, DiskResource>
+     *
+     * @throws InvalidValue for MediaType::Unknown or a malformed page size (at once)
+     * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse while iterating
+     */
+    public function files(array $mediaTypes = [], int $pageSize = 100): iterable;
+
+    /**
+     * The most recently uploaded files, newest first. The API has no paging here: at most $limit files.
+     *
+     * @see https://yandex.ru/dev/disk-api/doc/ru/reference/recent-upload
+     *
+     * @param int             $limit      1 to 10000
+     * @param list<MediaType> $mediaTypes only files of these types; empty for all
+     *
+     * @return list<DiskResource>
+     *
+     * @throws InvalidValue for MediaType::Unknown or a malformed limit
+     * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse
+     */
+    public function lastUploaded(int $limit = 20, array $mediaTypes = []): array;
 }

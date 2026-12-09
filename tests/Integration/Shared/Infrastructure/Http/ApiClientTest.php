@@ -238,6 +238,70 @@ final class ApiClientTest extends TestCase
         }
     }
 
+    public function test_sends_a_json_body(): void
+    {
+        // spec/10-files.md, "Добавление метаинформации": PATCH with Content-Type: application/json.
+        $http = new FakeHttpClient(new Response(200, [], '{"path":"disk:/a"}'));
+
+        $answer = $this->client($http)->sendJson('PATCH', '/v1/disk/resources', ['path' => 'disk:/a'], ['custom_properties' => ['имя' => 'a/b', 'gone' => null]]);
+
+        $request = $http->lastRequest();
+        self::assertSame('PATCH', $request->getMethod());
+        self::assertSame('application/json', $request->getHeaderLine('Content-Type'));
+        self::assertSame('{"custom_properties":{"имя":"a/b","gone":null}}', (string) $request->getBody());
+        self::assertSame('path=disk%3A%2Fa', $request->getUri()->getQuery());
+        self::assertSame(['path' => 'disk:/a'], $answer->data);
+    }
+
+    public function test_an_empty_json_object_stays_an_object(): void
+    {
+        $http = new FakeHttpClient(new Response(200, [], '{}'));
+
+        $this->client($http)->sendJson('PATCH', '/v1/disk/public/resources/public-settings', ['path' => 'disk:/a'], new \stdClass());
+
+        self::assertSame('{}', (string) $http->lastRequest()->getBody());
+    }
+
+    public function test_a_body_that_cannot_be_encoded_keeps_no_trace_of_it(): void
+    {
+        try {
+            $this->client(new FakeHttpClient())->sendJson('PATCH', '/v1/disk/resources', [], ['password' => "Secret\xC3\x28"]);
+            self::fail('Expected LogicException');
+        } catch (LogicException $e) {
+            self::assertNull($e->getPrevious());
+            self::assertTraceHasNoSecret($e, 'Secret');
+        }
+    }
+
+    public function test_can_ignore_the_success_body(): void
+    {
+        $answer = $this->client(new FakeHttpClient(new Response(200, [], 'not json')))->sendJson('PATCH', '/v1/disk/resources', [], ['a' => 1], readBody: false);
+
+        self::assertSame(200, $answer->status);
+        self::assertNull($answer->data);
+    }
+
+    public function test_a_request_without_a_body_has_no_content_type(): void
+    {
+        $http = new FakeHttpClient(new Response(201, [], ''));
+
+        $this->client($http)->send('PUT', '/v1/disk/resources', ['path' => 'disk:/a']);
+
+        self::assertFalse($http->lastRequest()->hasHeader('Content-Type'));
+        self::assertSame('', (string) $http->lastRequest()->getBody());
+    }
+
+    public function test_a_failed_json_request_may_have_been_applied(): void
+    {
+        try {
+            $this->client(new FakeHttpClient(new Response(503)))->sendJson('PATCH', '/v1/disk/resources', ['path' => 'disk:/a'], ['custom_properties' => ['a' => '1']]);
+            self::fail('Expected ApiRequestFailed');
+        } catch (ApiRequestFailed $e) {
+            self::assertTrue($e->isOutcomeUnknown());
+            self::assertSame('PATCH /v1/disk/resources', $e->operation);
+        }
+    }
+
     public function test_refuses_an_unknown_method(): void
     {
         $this->expectException(LogicException::class);

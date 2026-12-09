@@ -12,6 +12,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Voyanara\YandexDisk\Disk\Domain\DiskResource;
+use Voyanara\YandexDisk\Disk\Domain\MediaType;
 use Voyanara\YandexDisk\Disk\Domain\ResourceSort;
 use Voyanara\YandexDisk\Shared\Application\Exception\ApiError;
 use Voyanara\YandexDisk\Shared\Application\Exception\Conflict;
@@ -308,5 +309,97 @@ final class InMemoryDiskTest extends TestCase
 
         self::assertIsResource($target);
         $this->disk->downloadTo('/a.txt', $target);
+    }
+
+    public function test_checks_the_source_link_like_the_real_disk(): void
+    {
+        $this->expectException(InvalidValue::class);
+
+        $this->disk->uploadFromUrl('/a.png', 'ftp://example.com/a.png');
+    }
+
+    public function test_does_not_download_from_the_internet(): void
+    {
+        $this->expectException(LogicException::class);
+
+        $this->disk->uploadFromUrl('/a.png', 'https://example.com/a.png');
+    }
+
+    public function test_copies_and_moves_custom_properties_and_forgets_them_on_delete(): void
+    {
+        $this->disk->createFolder('/d');
+        $this->disk->upload('/d/a.txt', Stream::create('x'));
+        $this->disk->setCustomProperties('/d/a.txt', ['tag' => 'x', 'n' => 2, 'ok' => true, 'ratio' => 1.5]);
+
+        $this->disk->copy('/d', '/copy');
+        $this->disk->move('/d', '/moved');
+
+        self::assertSame(['tag' => 'x', 'n' => 2, 'ok' => true, 'ratio' => 1.5], $this->disk->get('/copy/a.txt')->customProperties);
+        self::assertSame(['tag' => 'x', 'n' => 2, 'ok' => true, 'ratio' => 1.5], $this->disk->get('/moved/a.txt')->customProperties);
+
+        $this->disk->delete('/moved/a.txt');
+        $this->disk->upload('/moved/a.txt', Stream::create('y'));
+        self::assertSame([], $this->disk->get('/moved/a.txt')->customProperties);
+    }
+
+    public function test_properties_of_a_folder_can_be_set(): void
+    {
+        $this->disk->createFolder('/d');
+
+        self::assertSame(['a' => '1'], $this->disk->setCustomProperties('/d', ['a' => '1'])->customProperties);
+    }
+
+    public function test_filters_files_by_media_type_and_sorts_them_by_name(): void
+    {
+        $this->disk->createFolder('/d');
+        $this->disk->upload('/d/b.png', Stream::create('x'));
+        $this->disk->upload('/a.png', Stream::create('x'));
+        $this->disk->upload('/c.txt', Stream::create('x'));
+        $this->disk->upload('/noext', Stream::create('x'));
+
+        $images = array_map(static fn(DiskResource $file): string => $file->path->value, [...$this->disk->files([MediaType::Image])]);
+
+        self::assertSame(['disk:/a.png', 'disk:/d/b.png'], $images);
+        self::assertSame(MediaType::Executable, $this->disk->get('/noext')->mediaType);
+        self::assertCount(4, [...$this->disk->files()]);
+    }
+
+    public function test_last_uploaded_keeps_the_order_after_moving_and_filters_by_type(): void
+    {
+        $this->disk->upload('/a.png', Stream::create('x'));
+        $this->disk->upload('/b.txt', Stream::create('x'));
+        $this->disk->upload('/c.png', Stream::create('x'));
+        $this->disk->move('/a.png', '/renamed.png');
+        $this->disk->copy('/b.txt', '/copied.txt');
+
+        $names = static fn(DiskResource ...$files): array => array_map(static fn(DiskResource $file): string => $file->name, $files);
+
+        self::assertSame(['c.png', 'b.txt', 'renamed.png'], $names(...$this->disk->lastUploaded()));
+        self::assertSame(['c.png', 'renamed.png'], $names(...$this->disk->lastUploaded(5, [MediaType::Image])));
+        self::assertSame(['c.png'], $names(...$this->disk->lastUploaded(1)));
+    }
+
+    /**
+     * @return iterable<string, array{\Closure(InMemoryDisk): mixed}>
+     */
+    public static function invalid_new_calls(): iterable
+    {
+        yield 'no properties' => [static fn(InMemoryDisk $d): DiskResource => $d->setCustomProperties('/a.txt', [])];
+        yield 'unknown media type' => [static fn(InMemoryDisk $d): iterable => $d->files([MediaType::Unknown])];
+        yield 'page size 0' => [static fn(InMemoryDisk $d): iterable => $d->files([], 0)];
+        yield 'limit 0' => [static fn(InMemoryDisk $d): array => $d->lastUploaded(0)];
+    }
+
+    /**
+     * @param \Closure(InMemoryDisk): mixed $call
+     */
+    #[DataProvider('invalid_new_calls')]
+    public function test_refuses_invalid_arguments_of_the_new_calls(\Closure $call): void
+    {
+        $this->disk->upload('/a.txt', Stream::create('x'));
+
+        $this->expectException(InvalidValue::class);
+
+        $call($this->disk);
     }
 }

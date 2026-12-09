@@ -16,6 +16,8 @@
 Пакет не навязывает сценарий использования. Это может быть выгрузка отчётов, хранилище загрузок пользователей,
 бэкапы (например, через `spatie/laravel-backup`), раздача файлов по публичной ссылке или чтение чужих публичных папок.
 
+- **Весь API личного Диска:** все 25 методов (файлы, метаданные и свои свойства, загрузка по ссылке, корзина,
+  публикация и настройки доступа, чужие публичные ресурсы), каждый проверен тестами и на реальном Диске.
 - **SDK** без привязки к фреймворку: только PSR-интерфейсы (PSR-7, PSR-17, PSR-18), любой HTTP-клиент.
 - **Потоки.** Файл не читается в память целиком ни при загрузке, ни при скачивании.
 - **Повторы** при 429 и временных сбоях, с учётом `Retry-After`. Изменяющие запросы повторяются только там, где это безопасно.
@@ -138,12 +140,20 @@ $resources->copy('app:/a.txt', 'app:/b.txt', overwrite: true);
 $resources->move('app:/b.txt', 'app:/c.txt');
 $resources->delete('app:/c.txt');               // по умолчанию в корзину, как в API
 $resources->delete('app:/c.txt', permanently: true);
+
+$resources->setCustomProperties('app:/a.txt', ['project' => 'alpha', 'old' => null]);   // null удаляет ключ
+$resources->files([MediaType::Image]);          // iterable<DiskResource>: все файлы Диска плоским списком
+$resources->lastUploaded(20);                   // list<DiskResource>: последние загруженные, новые первыми
 ```
 
 - `list()` сначала отдаёт папки, потом файлы, при любой сортировке. Страницы читаются по мере обхода;
   если папка меняется во время обхода, элементы могут повториться или пропасть: API листает по смещению.
 - Пути в ответах возвращаются в виде `disk:/Приложения/<имя>/...` даже если вы просили `app:/...`.
 - `delete()` отказывается удалять корень (`disk:/`, `app:/`).
+- `setCustomProperties()` добавляет свойства к имеющимся. Значения — строки, числа или булевы, весь объект запроса
+  до 1024 символов. Свойства возвращаются в `DiskResource::$customProperties` любого листинга.
+- `files()` отдаёт все файлы Диска (с токеном `app_folder` — только папки приложения), страницы читаются лениво.
+  У `lastUploaded()` в API нет страниц: только первые `$limit` файлов.
 - `copy()`, `move()` и `delete()` папок выполняются на сервере асинхронно. Методы SDK блокируются, пока операция не
   закончится ([асинхронные операции](#асинхронные-операции)).
 
@@ -159,6 +169,8 @@ $transfers->upload('app:/from-stream.bin', $psr7Stream);   // StreamInterface и
 
 $stream = $transfers->download('app:/big.iso');            // StreamInterface
 $bytes  = $transfers->downloadTo('app:/big.iso', '/tmp/big.iso');   // int, записано байт
+
+$transfers->uploadFromUrl('app:/cat.png', 'https://example.com/cat.png');   // Диск скачивает сам, SDK ждёт
 ```
 
 Большие файлы:
@@ -173,6 +185,9 @@ $bytes  = $transfers->downloadTo('app:/big.iso', '/tmp/big.iso');   // int, за
 - Без `overwrite` существующий файл даёт `Conflict`. Родительская папка должна существовать.
 - Лимит размера файла аккаунта лежит в `info()->maxFileSize`; превышение даёт `UploadLimitExceeded`.
 - Папка скачивается как zip-архив.
+- `uploadFromUrl()`: файл качает сам Диск, через ваш сервер он не идёт. Перезаписи нет (`Conflict`), а если Диск
+  не смог скачать, будет `OperationFailed`: повторно он не пробует. `followRedirects: false` запрещает Диску
+  переходить по редиректам.
 - Токен на хосты передачи файлов не отправляется никогда.
 
 См. [HTTP-клиент и большие файлы](#http-клиент-и-большие-файлы): от клиента зависит, действительно ли скачивание идёт потоком.
@@ -207,6 +222,28 @@ foreach ($disk->publications()->list(ResourceType::File) as $item) { /* Publishe
 `publish()` делает два запроса. Если второй (чтение ссылки) упал, ресурс уже публичен: вызовите `publish()` ещё раз.
 Ключ и ссылка дают доступ к ресурсу, поэтому в дампах и исключениях показано только их начало.
 
+Настройки доступа:
+
+```php
+use Voyanara\YandexDisk\Publication\Domain\PublicAccess;
+use Voyanara\YandexDisk\Publication\Domain\PublicRight;
+
+$publications = $disk->publications();
+
+$settings = $publications->settings('app:/report.pdf');           // PublicSettings: availableUntil, accesses, hasPassword
+$publications->availableSettings('app:/report.pdf')->allows(PublicRight::ReadWithPassword);
+
+$publications->changeSettings('app:/report.pdf', password: 'S3cret', accesses: [
+    PublicAccess::everyone(PublicRight::ReadWithPassword),        // по ссылке, с паролем
+    PublicAccess::user('1130000066112030', PublicRight::Write),    // сотрудник организации Яндекс 360
+]);
+```
+
+- Пароль API отдаёт открытым текстом; SDK его не хранит, только `hasPassword`.
+- Персональный доступ (`user()`, `group()`, `department()`, `employees()`) работает в организациях Яндекс 360.
+- Документация не уточняет, заменяет ли `accesses` список или дополняет его, и что такое `available_until`: время
+  жизни в секундах (по таблице) или Unix-время (по примеру). SDK передаёт значения как есть.
+
 ### Чужие публичные ресурсы: `publicResources()` и `anonymous()`
 
 ```php
@@ -222,6 +259,14 @@ $public->download('https://yadi.sk/d/AaaBbb1122Ccc');                   // Strea
 
 Ключ можно передать как публичный ключ или как ссылку. `$disk->publicResources()` делает то же самое с вашим токеном
 (он уходит только на `cloud-api.yandex.net`); `anonymous()` токен не использует.
+
+Сохранить чужой публичный файл к себе (нужен токен):
+
+```php
+$disk->publicResources()->saveToDisk('https://yadi.sk/d/AaaBbb1122Ccc', name: 'отчёт.pdf', folder: 'disk:/Входящие');
+```
+
+По умолчанию файл попадает в папку «Загрузки» под своим именем. SDK ждёт окончания, если Диск сохраняет асинхронно.
 
 ### Асинхронные операции
 
@@ -519,7 +564,8 @@ self::assertSame($csv, (string) $disk->download('app:/reports/2026-12.csv'));
 ```
 
 Отличия от настоящего Диска: `disk:/` и `app:/` — два отдельных дерева; корзины нет (`delete()` удаляет сразу);
-папку нельзя скачать (настоящий Диск отдаёт zip); MIME-тип определяется по короткому списку расширений.
+папку нельзя скачать (настоящий Диск отдаёт zip); MIME-тип и тип файла (`mediaType`) определяются по короткому
+списку расширений; `uploadFromUrl()` не поддерживается (бросает `LogicException`).
 
 Для Flysystem: `new Filesystem(new YandexDiskAdapter($disk, $disk))` работает на `InMemoryDisk` целиком.
 
@@ -563,14 +609,8 @@ self::assertSame($csv, (string) $disk->download('app:/reports/2026-12.csv'));
 
 ## Планы
 
-0.2 (по порядку важности может поменяться):
-
-- OAuth-команда `yandex-disk:token` для получения токена;
-- загрузка по ссылке (upload-ext) и сохранение публичного ресурса на свой Диск (save-to-disk);
-- список файлов по типу (files) и последние загруженные (last-uploaded);
-- `custom_properties` и управление доступом (`accesses`).
-
-Если окажется, что что-то из этого нужно сразу, оно поднимется в 0.1.
+В 0.1 покрыты все 25 методов личного Диска. В 0.2 — OAuth-команда `yandex-disk:token` для получения токена
+и параметры доступа прямо в `publish()` (сейчас — отдельным `changeSettings()`).
 Позже, по запросам: общие диски (пути `vd:`). Не планируется: админские методы и управление общими дисками.
 
 ## Переход с arhitector/yandex и s00d/yandex

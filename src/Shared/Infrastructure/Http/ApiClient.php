@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Voyanara\YandexDisk\Shared\Infrastructure\Http;
 
+use Http\Discovery\Psr17FactoryDiscovery;
 use JsonException;
 use LogicException;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
+use Psr\Http\Message\StreamFactoryInterface;
 use Throwable;
 use Voyanara\YandexDisk\Shared\Application\Exception\ApiRequestFailed;
 use Voyanara\YandexDisk\Shared\Application\Exception\TransportFailed;
@@ -30,14 +32,16 @@ final readonly class ApiClient
 {
     private const string BASE_URL = 'https://' . YandexHosts::API_HOST;
     public const string USER_AGENT = 'voyanara-yandex-disk/0 (+https://github.com/Voyanara/yandex-disk)';
-    /** The methods the SDK uses; requests carry no body (PATCH with a JSON body comes with custom_properties in 0.2). */
+    /** The methods the SDK uses; only PATCH carries a body (JSON, see sendJson()). */
     private const array METHODS = ['GET', 'PUT', 'POST', 'DELETE'];
+    private const array JSON_METHODS = ['PATCH'];
 
     public function __construct(
         private ClientInterface $http,
         private RequestFactoryInterface $requests,
         private ?AccessToken $token,
         private ErrorMapper $errors,
+        private ?StreamFactoryInterface $streams = null,
     ) {}
 
     /**
@@ -91,23 +95,68 @@ final readonly class ApiClient
             throw new LogicException(\sprintf('"%s" is not a method of the REST API.', $method));
         }
 
+        $this->checkPath($path);
+
+        return $this->exchange($method, self::BASE_URL . $path . $this->query($query), $method . ' ' . $path);
+    }
+
+    private function checkPath(string $path): void
+    {
         if (preg_match('#\A/v1(?:/[A-Za-z0-9_-]+)*/?\z#', $path) !== 1) {
             throw new LogicException(\sprintf('"%s" is not a plain path of the REST API.', $path));
         }
+    }
 
-        return $this->exchange($method, self::BASE_URL . $path . $this->query($query), $method . ' ' . $path);
+    private function streams(): StreamFactoryInterface
+    {
+        return $this->streams ?? ($this->requests instanceof StreamFactoryInterface ? $this->requests : Psr17FactoryDiscovery::findStreamFactory());
+    }
+
+    /**
+     * A request with a JSON body (PATCH of custom_properties and of public settings). Like send(), a failure after
+     * sending is reported as possibly applied.
+     *
+     * @param array<string, string|int|bool|null> $query null values are left out
+     * @param array<array-key, mixed>|\stdClass   $body     encoded as is; a \stdClass (or (object) []) stays "{}"
+     * @param bool                                $readBody false for an answer the API does not document: any 2xx
+     *                                                      body is then ignored, the change is applied
+     *
+     * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse
+     */
+    public function sendJson(string $method, string $path, #[\SensitiveParameter] array $query, #[\SensitiveParameter] array|\stdClass $body, bool $readBody = true): ApiAnswer
+    {
+        if (!\in_array($method, self::JSON_METHODS, true)) {
+            throw new LogicException(\sprintf('"%s" with a JSON body is not a method of the REST API.', $method));
+        }
+
+        $this->checkPath($path);
+
+        try {
+            $json = json_encode($body, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_PRESERVE_ZERO_FRACTION);
+        } catch (JsonException) {
+            // Not kept as previous: the trace of json_encode() holds the body, and a body may hold a password.
+            throw new LogicException('The request body cannot be encoded as JSON (text that is not UTF-8?).');
+        }
+
+        return $this->exchange($method, self::BASE_URL . $path . $this->query($query), $method . ' ' . $path, $json, $readBody);
     }
 
     /**
      * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse
      */
-    private function exchange(string $method, #[\SensitiveParameter] string $url, string $operation): ApiAnswer
+    private function exchange(string $method, #[\SensitiveParameter] string $url, string $operation, #[\SensitiveParameter] ?string $json = null, bool $readBody = true): ApiAnswer
     {
         $changing = $method !== 'GET';
         $request = $this->requests
             ->createRequest($method, $url)
             ->withHeader('Accept', 'application/json')
             ->withHeader('User-Agent', self::USER_AGENT);
+
+        if ($json !== null) {
+            $request = $request
+                ->withHeader('Content-Type', 'application/json')
+                ->withBody($this->streams()->createStream($json));
+        }
 
         if ($this->token instanceof AccessToken) {
             $request = $request->withHeader('Authorization', 'OAuth ' . $this->token->reveal());
@@ -124,7 +173,7 @@ final readonly class ApiClient
                 throw UnexpectedResponse::unexpectedStatus($operation, $status);
             }
 
-            $body = $status === 204 ? '' : (string) $response->getBody();
+            $body = $status === 204 || !$readBody ? '' : (string) $response->getBody();
         } catch (ApiRequestFailed|UnexpectedResponse $e) {
             throw $e;
         } catch (Throwable $e) {

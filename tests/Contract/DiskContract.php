@@ -258,6 +258,66 @@ abstract class DiskContract extends TestCase
         $this->transfers()->download(self::at('missing.txt'));
     }
 
+    public function test_sets_and_removes_custom_properties(): void
+    {
+        $this->transfers()->upload(self::at('a.txt'), Stream::create('a'));
+
+        $this->resources()->setCustomProperties(self::at('a.txt'), ['project' => 'alpha', 'stage' => '1']);
+        $changed = $this->resources()->setCustomProperties(self::at('a.txt'), ['stage' => '2', 'project' => null, 'owner' => 'ops']);
+
+        self::assertSame(['owner' => 'ops', 'stage' => '2'], $this->sorted($changed->customProperties));
+        self::assertSame(['owner' => 'ops', 'stage' => '2'], $this->sorted($this->resources()->get(self::at('a.txt'))->customProperties));
+    }
+
+    public function test_setting_properties_of_a_missing_resource_is_not_found(): void
+    {
+        $this->expectException(NotFound::class);
+
+        $this->resources()->setCustomProperties(self::at('missing.txt'), ['a' => '1']);
+    }
+
+    public function test_lists_all_files_flat(): void
+    {
+        $this->resources()->createFolder(self::at('sub'));
+        $this->transfers()->upload(self::at('top.txt'), Stream::create('t'));
+        $this->transfers()->upload(self::at('sub/deep.png'), Stream::create("\x89PNG"));
+
+        $names = [];
+        foreach ($this->resources()->files() as $file) {
+            self::assertTrue($file->isFile());
+            $names[] = $file->name;
+            // On the real Disk the list holds the whole Disk (or the application folder): stop once both are seen.
+            if (\in_array('top.txt', $names, true) && \in_array('deep.png', $names, true)) {
+                break;
+            }
+        }
+
+        self::assertContains('top.txt', $names);
+        self::assertContains('deep.png', $names);
+    }
+
+    public function test_lists_the_last_uploaded_files_newest_first(): void
+    {
+        $this->transfers()->upload(self::at('first.txt'), Stream::create('1'));
+        $this->transfers()->upload(self::at('second.txt'), Stream::create('2'));
+
+        $names = array_map(static fn(DiskResource $file): string => $file->name, $this->resources()->lastUploaded(2));
+
+        self::assertSame(['second.txt', 'first.txt'], $names);
+    }
+
+    /**
+     * @param array<array-key, scalar|null> $properties
+     *
+     * @return array<array-key, scalar|null>
+     */
+    private function sorted(array $properties): array
+    {
+        ksort($properties);
+
+        return $properties;
+    }
+
     protected function at(string $relative): Path
     {
         return $this->root->child($relative);

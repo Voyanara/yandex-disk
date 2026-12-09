@@ -140,6 +140,33 @@ final class ScriptedDisk implements Resources, Transfers
         return $this->memory->downloadTo($path, $target);
     }
 
+    public function setCustomProperties(string|Path $path, array $properties): DiskResource
+    {
+        $this->call('setCustomProperties', $path);
+
+        return $this->memory->setCustomProperties($path, $properties);
+    }
+
+    public function files(array $mediaTypes = [], int $pageSize = 100): iterable
+    {
+        $this->call('files', '/');
+
+        return $this->memory->files($mediaTypes, $pageSize);
+    }
+
+    public function lastUploaded(int $limit = 20, array $mediaTypes = []): array
+    {
+        $this->call('lastUploaded', '/');
+
+        return $this->memory->lastUploaded($limit, $mediaTypes);
+    }
+
+    public function uploadFromUrl(string|Path $path, #[\SensitiveParameter] string $url, bool $followRedirects = true): void
+    {
+        $this->call('uploadFromUrl', $path);
+        $this->memory->uploadFromUrl($path, $url, $followRedirects);
+    }
+
     private function call(string $method, string|Path $path, string $details = ''): void
     {
         $this->calls[] = rtrim($method . ' ' . $this->value($path) . ' ' . $details);

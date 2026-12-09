@@ -78,7 +78,7 @@ final class JsonFields
     /**
      * Flat name-value pairs only, as the API documents custom_properties.
      *
-     * @return array<string, scalar|null>
+     * @return array<array-key, scalar|null>
      */
     public static function properties(mixed $value): array
     {
@@ -88,7 +88,7 @@ final class JsonFields
 
         $properties = [];
         foreach ($value as $name => $property) {
-            if (\is_string($name) && ($property === null || \is_scalar($property))) {
+            if ($property === null || \is_scalar($property)) {
                 $properties[$name] = $property;
             }
         }

@@ -16,6 +16,9 @@ adapter. Streaming uploads of large files, 429 retries and async operation waiti
 The package does not push a use case. Use it for exporting reports, storing user uploads, backups (for example
 through `spatie/laravel-backup`), sharing files by a public link or reading other people's public folders.
 
+- **The whole API of a personal Disk:** all 25 methods (files, metadata and custom properties, upload by URL, the
+  Trash, publishing and access settings, other people's public resources), each covered by tests and checked on a
+  real Disk.
 - **SDK** without a framework: only PSR interfaces (PSR-7, PSR-17, PSR-18), any HTTP client.
 - **Streams.** A file is never read into memory whole, neither on upload nor on download.
 - **Retries** on 429 and temporary failures, honouring `Retry-After`. Changing requests are repeated only where it is safe.
@@ -138,12 +141,21 @@ $resources->copy('app:/a.txt', 'app:/b.txt', overwrite: true);
 $resources->move('app:/b.txt', 'app:/c.txt');
 $resources->delete('app:/c.txt');               // to the Trash by default, like the API
 $resources->delete('app:/c.txt', permanently: true);
+
+$resources->setCustomProperties('app:/a.txt', ['project' => 'alpha', 'old' => null]);   // null removes a key
+$resources->files([MediaType::Image]);          // iterable<DiskResource>: every file of the Disk, flat
+$resources->lastUploaded(20);                   // list<DiskResource>: most recent uploads, newest first
 ```
 
 - `list()` returns folders first and files after, whatever the sort. Pages are read as you iterate; if the folder
   changes meanwhile, items may repeat or be skipped: the API pages by offset.
 - Paths in answers come back as `disk:/Приложения/<name>/...` even if you asked for `app:/...`.
 - `delete()` refuses a root (`disk:/`, `app:/`).
+- `setCustomProperties()` adds to the existing properties. Values are strings, numbers or booleans; the whole
+  request object takes up to 1024 characters. Properties come back in `DiskResource::$customProperties` of any
+  listing.
+- `files()` gives every file of the Disk (only the application folder with an `app_folder` token), read lazily.
+  `lastUploaded()` has no paging in the API: only the first `$limit` files.
 - Copying, moving and deleting folders run on the server asynchronously. The SDK methods block until the operation
   ends ([asynchronous operations](#asynchronous-operations)).
 
@@ -159,6 +171,8 @@ $transfers->upload('app:/from-stream.bin', $psr7Stream);   // StreamInterface or
 
 $stream = $transfers->download('app:/big.iso');            // StreamInterface
 $bytes  = $transfers->downloadTo('app:/big.iso', '/tmp/big.iso');   // int, bytes written
+
+$transfers->uploadFromUrl('app:/cat.png', 'https://example.com/cat.png');   // the Disk downloads it, the SDK waits
 ```
 
 Large files:
@@ -173,6 +187,9 @@ Large files:
 - Without `overwrite` an existing file gives `Conflict`. The parent folder must exist.
 - The account's file size limit is in `info()->maxFileSize`; going over it gives `UploadLimitExceeded`.
 - A folder is downloaded as a zip archive.
+- `uploadFromUrl()`: the Disk fetches the file itself, it does not pass through your server. There is no overwrite
+  (`Conflict`), and when the Disk cannot download it you get `OperationFailed`: it does not try again.
+  `followRedirects: false` stops the Disk at a redirect.
 - The token is never sent to file transfer hosts.
 
 See [HTTP client and large files](#http-client-and-large-files): whether a download really streams depends on the client.
@@ -207,6 +224,28 @@ foreach ($disk->publications()->list(ResourceType::File) as $item) { /* Publishe
 `publish()` makes two requests. If the second one (reading the link) fails, the resource is already public: call
 `publish()` again. The key and the link give access to the resource, so dumps and exceptions show only their start.
 
+Access settings:
+
+```php
+use Voyanara\YandexDisk\Publication\Domain\PublicAccess;
+use Voyanara\YandexDisk\Publication\Domain\PublicRight;
+
+$publications = $disk->publications();
+
+$settings = $publications->settings('app:/report.pdf');           // PublicSettings: availableUntil, accesses, hasPassword
+$publications->availableSettings('app:/report.pdf')->allows(PublicRight::ReadWithPassword);
+
+$publications->changeSettings('app:/report.pdf', password: 'S3cret', accesses: [
+    PublicAccess::everyone(PublicRight::ReadWithPassword),        // by link, with a password
+    PublicAccess::user('1130000066112030', PublicRight::Write),    // an employee of a Yandex 360 organisation
+]);
+```
+
+- The API returns the password in plain text; the SDK keeps only `hasPassword`.
+- Personal access (`user()`, `group()`, `department()`, `employees()`) works in Yandex 360 organisations.
+- The documentation does not say whether `accesses` replace the list or add to it, nor whether `available_until` is
+  a lifetime in seconds (its table) or a Unix time (its example). The SDK sends the values as given.
+
 ### Other people's public resources: `publicResources()` and `anonymous()`
 
 ```php
@@ -222,6 +261,15 @@ $public->download('https://yadi.sk/d/AaaBbb1122Ccc');                   // Strea
 
 Pass the resource as a public key or as a link. `$disk->publicResources()` does the same with your token (it goes
 only to `cloud-api.yandex.net`); `anonymous()` uses no token.
+
+Save someone's public file to your Disk (needs a token):
+
+```php
+$disk->publicResources()->saveToDisk('https://yadi.sk/d/AaaBbb1122Ccc', name: 'report.pdf', folder: 'disk:/Inbox');
+```
+
+By default the file goes to the Downloads folder under its own name. The SDK waits when the Disk saves it
+asynchronously.
 
 ### Asynchronous operations
 
@@ -519,7 +567,8 @@ self::assertSame($csv, (string) $disk->download('app:/reports/2026-12.csv'));
 ```
 
 Differences from the real Disk: `disk:/` and `app:/` are two separate trees; there is no Trash (`delete()` deletes
-at once); a folder cannot be downloaded (the real Disk sends a zip); MIME types come from a short list of extensions.
+at once); a folder cannot be downloaded (the real Disk sends a zip); MIME and media types come from a short list
+of extensions; `uploadFromUrl()` is not supported (it throws `LogicException`).
 
 For Flysystem: `new Filesystem(new YandexDiskAdapter($disk, $disk))` works on `InMemoryDisk` completely.
 
@@ -562,14 +611,8 @@ are internal.
 
 ## Roadmap
 
-0.2 (the order may change):
-
-- the OAuth command `yandex-disk:token` to get a token;
-- upload by URL (upload-ext) and saving a public resource to your own Disk (save-to-disk);
-- a file list by type (files) and recently uploaded files (last-uploaded);
-- `custom_properties` and access management (`accesses`).
-
-If something here turns out to be needed at once, it moves into 0.1.
+0.1 covers all 25 methods of a personal Disk. 0.2 adds the OAuth command `yandex-disk:token` to get a token and
+access settings right in `publish()` (now a separate `changeSettings()`).
 Later, on request: shared disks (`vd:` paths). Not planned: admin methods and managing shared disks.
 
 ## Moving from arhitector/yandex and s00d/yandex

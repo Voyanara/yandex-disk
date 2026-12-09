@@ -10,10 +10,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Voyanara\YandexDisk\Disk\Domain\MediaType;
 use Voyanara\YandexDisk\Disk\Domain\ResourceSort;
+use Voyanara\YandexDisk\Disk\Infrastructure\HttpOperations;
 use Voyanara\YandexDisk\Publication\Domain\PublicKey;
 use Voyanara\YandexDisk\Publication\Domain\PublicResource;
 use Voyanara\YandexDisk\Publication\Infrastructure\HttpPublicResources;
 use Voyanara\YandexDisk\Shared\Application\Exception\ApiError;
+use Voyanara\YandexDisk\Shared\Application\Exception\Unauthorized;
 use Voyanara\YandexDisk\Shared\Application\Exception\UnexpectedResponse;
 use Voyanara\YandexDisk\Shared\Application\NoRetry;
 use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
@@ -238,15 +240,79 @@ final class HttpPublicResourcesTest extends TestCase
         return $memory;
     }
 
+    public function test_saves_to_the_disk_at_once(): void
+    {
+        // spec/20-publish-public-trash.md, "Сохранение публичного файла": 201 and a Link to the saved file.
+        $http = new FakeHttpClient($this->json(201, ['href' => 'https://cloud-api.yandex.net/v1/disk/resources?path=disk%3A%2FDownloads%2Fphoto.png', 'method' => 'GET', 'templated' => false]));
+
+        $this->public($http)->saveToDisk(self::LINK, '/bar/photo.png', 'копия.png', 'disk:/Сохранённое');
+
+        $request = $http->lastRequest();
+        self::assertSame('POST', $request->getMethod());
+        self::assertSame('/v1/disk/public/resources/save-to-disk', $request->getUri()->getPath());
+        parse_str($request->getUri()->getQuery(), $query);
+        self::assertSame(['public_key' => self::LINK, 'path' => '/bar/photo.png', 'name' => 'копия.png', 'save_path' => 'disk:/Сохранённое'], $query);
+        self::assertCount(1, $http->sent);
+    }
+
+    public function test_saves_to_the_disk_and_waits_for_the_operation(): void
+    {
+        $http = new FakeHttpClient(
+            $this->json(202, ['href' => 'https://cloud-api.yandex.net/v1/disk/operations/33ca7d03', 'method' => 'GET', 'templated' => false]),
+            $this->json(200, ['status' => 'success']),
+        );
+
+        $this->public($http)->saveToDisk(PublicKey::fromString(self::LINK));
+
+        parse_str($http->sent[0]['request']->getUri()->getQuery(), $query);
+        self::assertSame(['public_key' => self::LINK], $query);
+        self::assertCount(2, $http->sent);
+    }
+
+    public function test_saving_without_a_token_is_unauthorized(): void
+    {
+        $this->expectException(Unauthorized::class);
+
+        $this->public(new FakeHttpClient($this->json(401, ['error' => 'UnauthorizedError', 'description' => 'Unauthorized'])))->saveToDisk(self::LINK);
+    }
+
+    /**
+     * @return iterable<string, array{?string, ?string}>
+     */
+    public static function bad_names(): iterable
+    {
+        yield 'empty name' => ['', null];
+        yield 'name with a slash' => ['a/b.png', null];
+        yield 'name dot dot' => ['..', null];
+        yield 'folder outside the disk' => [null, 'trash:/x'];
+        yield 'folder with dot dot' => [null, '/a/../b'];
+    }
+
+    #[DataProvider('bad_names')]
+    public function test_refuses_a_bad_name_or_folder_before_any_request(?string $name, ?string $folder): void
+    {
+        $http = new FakeHttpClient();
+
+        try {
+            $this->public($http)->saveToDisk(self::LINK, null, $name, $folder);
+            self::fail('Expected InvalidValue');
+        } catch (InvalidValue) {
+        }
+
+        self::assertSame([], $http->sent);
+    }
+
     private function public(FakeHttpClient $http): HttpPublicResources
     {
         $time = new SteppingTime();
         $factory = new Psr17Factory();
         $errors = new ErrorMapper($time);
+        $api = new ApiClient($http, $factory, null, $errors);
 
         return new HttpPublicResources(
-            new ApiClient($http, $factory, null, $errors),
+            $api,
             new TransferClient($http, $factory, $errors, new NoRetry(), $time, $time),
+            new HttpOperations($api, $time, $time)->settle(...),
         );
     }
 
