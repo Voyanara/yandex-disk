@@ -7,7 +7,9 @@ namespace Voyanara\YandexDisk\Tests\Network;
 use Voyanara\YandexDisk\Disk\Application\Resources;
 use Voyanara\YandexDisk\Disk\Application\Transfers;
 use Voyanara\YandexDisk\Disk\Domain\Path;
+use Voyanara\YandexDisk\Shared\Infrastructure\Http\DefaultHttpClient;
 use Voyanara\YandexDisk\Tests\Contract\DiskContract;
+use Voyanara\YandexDisk\Tests\Support\TimingHttpClient;
 use Voyanara\YandexDisk\YandexDisk;
 
 /**
@@ -26,7 +28,8 @@ final class LiveDiskContractTest extends DiskContract
             self::markTestSkipped('Set YANDEX_DISK_TOKEN to run the contract against the real Disk.');
         }
 
-        self::$disk ??= YandexDisk::create($token);
+        // TimingHttpClient logs every request with its duration to STDERR (no headers, no transfer link paths).
+        self::$disk ??= YandexDisk::create($token, new TimingHttpClient(DefaultHttpClient::create()));
         parent::setUp();
     }
 
