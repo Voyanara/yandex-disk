@@ -1,7 +1,9 @@
 name: Release
 
 # A pushed tag vX.Y.Z becomes a GitHub release with its section of CHANGELOG.md as the notes.
-# Run it by hand with a tag to release a tag pushed earlier.
+# Run it by hand with a tag to release a tag pushed earlier or to refresh its notes.
+# The notes come from CHANGELOG.md on the default branch, so a corrected changelog fixes old releases too;
+# only the highest tag is marked as the latest release.
 on:
   push:
     tags: ['v*']
@@ -24,7 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
 
       - name: Notes from CHANGELOG.md
         run: |
@@ -43,8 +46,12 @@ jobs:
 
       - name: Create or update the release
         run: |
+          git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null || { echo "No tag $TAG" >&2; exit 1; }
+          highest="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+          latest=false
+          if [ "$TAG" = "$highest" ]; then latest=true; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "$TAG" --notes-file notes.md
+            gh release edit "$TAG" --title "$TAG" --notes-file notes.md --latest="$latest"
           else
-            gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag
+            gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag --latest="$latest"
           fi
