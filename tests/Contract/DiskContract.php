@@ -278,22 +278,29 @@ abstract class DiskContract extends TestCase
 
     public function test_lists_all_files_flat(): void
     {
+        // The list is sorted by name and holds the whole Disk (or the application folder): names starting with "!"
+        // come first, and a Disk too big to find them in three pages does not make the test read all of it.
+        $top = '!yd-sdk-' . bin2hex(random_bytes(3)) . '-top.txt';
+        $deep = '!yd-sdk-' . bin2hex(random_bytes(3)) . '-deep.png';
         $this->resources()->createFolder(self::at('sub'));
-        $this->transfers()->upload(self::at('top.txt'), Stream::create('t'));
-        $this->transfers()->upload(self::at('sub/deep.png'), Stream::create("\x89PNG"));
+        $this->transfers()->upload(self::at($top), Stream::create('t'));
+        $this->transfers()->upload(self::at('sub/' . $deep), Stream::create("\x89PNG"));
 
         $names = [];
-        foreach ($this->resources()->files() as $file) {
+        foreach ($this->resources()->files(pageSize: 1000) as $file) {
             self::assertTrue($file->isFile());
             $names[] = $file->name;
-            // On the real Disk the list holds the whole Disk (or the application folder): stop once both are seen.
-            if (\in_array('top.txt', $names, true) && \in_array('deep.png', $names, true)) {
+            if (\in_array($top, $names, true) && \in_array($deep, $names, true)) {
                 break;
+            }
+
+            if (\count($names) >= 3000) {
+                self::markTestIncomplete('The Disk has too many files to find the uploaded ones in the first 3000.');
             }
         }
 
-        self::assertContains('top.txt', $names);
-        self::assertContains('deep.png', $names);
+        self::assertContains($top, $names);
+        self::assertContains($deep, $names);
     }
 
     public function test_lists_the_last_uploaded_files_newest_first(): void

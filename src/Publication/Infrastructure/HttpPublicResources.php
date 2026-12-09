@@ -54,7 +54,7 @@ final readonly class HttpPublicResources implements PublicResources
         $query = [
             ...$this->query($this->key($key), $this->inner($path)),
             'name' => $name === null ? null : $this->name($name),
-            'save_path' => $folder === null ? null : $this->folder($folder)->value,
+            'save_path' => $folder === null ? null : RealPath::of($this->api, $this->folder($folder)),
         ];
         $answer = $this->api->send('POST', self::SAVE, $query);
         ($this->settle)($answer, 'POST ' . self::SAVE);

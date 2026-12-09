@@ -269,6 +269,22 @@ final class HttpPublicResourcesTest extends TestCase
         self::assertCount(2, $http->sent);
     }
 
+    public function test_saves_into_a_folder_of_the_application(): void
+    {
+        // Live API, 09.12.2026: save_path "app:/…" gives 404, the real "disk:/Приложения/…" works.
+        $http = new FakeHttpClient(
+            $this->json(200, ['path' => 'disk:/Приложения/My App/inbox']),
+            $this->json(201, ['href' => 'https://cloud-api.yandex.net/v1/disk/resources?path=x', 'method' => 'GET', 'templated' => false]),
+        );
+
+        $this->public($http)->saveToDisk(self::LINK, folder: 'app:/inbox');
+
+        parse_str($http->sent[0]['request']->getUri()->getQuery(), $meta);
+        parse_str($http->lastRequest()->getUri()->getQuery(), $query);
+        self::assertSame('app:/inbox', $meta['path'] ?? null);
+        self::assertSame('disk:/Приложения/My App/inbox', $query['save_path'] ?? null);
+    }
+
     public function test_saving_without_a_token_is_unauthorized(): void
     {
         $this->expectException(Unauthorized::class);

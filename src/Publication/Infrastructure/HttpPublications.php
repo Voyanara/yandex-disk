@@ -65,7 +65,7 @@ final readonly class HttpPublications implements Publications
     public function settings(string|Path $path): PublicSettings
     {
         $operation = 'GET ' . self::SETTINGS;
-        $data = $this->api->getJson(self::SETTINGS, ['path' => $this->path($path)->value, 'allow_address_access' => true]);
+        $data = $this->api->getJson(self::SETTINGS, ['path' => RealPath::of($this->api, $this->path($path)), 'allow_address_access' => true]);
         $accesses = $data['accesses'] ?? [];
         if (!\is_array($accesses) || !array_is_list($accesses)) {
             throw UnexpectedResponse::unknownValue($operation, 'accesses', get_debug_type($accesses));
@@ -88,7 +88,7 @@ final readonly class HttpPublications implements Publications
         $path = $this->path($path);
         $body = $this->change($availableUntil, $password, $accesses);
         $this->api->sendJson('PATCH', self::SETTINGS, [
-            'path' => $path->value,
+            'path' => RealPath::of($this->api, $path),
             // Without it the API ignores "accesses" (spec: public-settings-change).
             'allow_address_access' => $accesses === null ? null : true,
         ], $body, readBody: false);
@@ -96,7 +96,7 @@ final readonly class HttpPublications implements Publications
 
     public function availableSettings(string|Path $path): AvailablePublicSettings
     {
-        $data = $this->api->getJson(self::AVAILABLE, ['path' => $this->path($path)->value]);
+        $data = $this->api->getJson(self::AVAILABLE, ['path' => RealPath::of($this->api, $this->path($path))]);
         $permissions = $data['permissions'] ?? [];
         if (!\is_array($permissions)) {
             throw UnexpectedResponse::unknownValue('GET ' . self::AVAILABLE, 'permissions', get_debug_type($permissions));

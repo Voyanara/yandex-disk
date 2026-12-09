@@ -207,6 +207,55 @@ final class HttpPublicationsTest extends TestCase
         self::assertSame(['path' => 'disk:/bar/photo.png', 'allow_address_access' => 'true'], $query);
     }
 
+    /**
+     * @return iterable<string, array{\Closure(HttpPublications): mixed, string}>
+     */
+    public static function settings_calls(): iterable
+    {
+        yield 'settings' => [static fn(HttpPublications $p): mixed => $p->settings('app:/docs/a.pdf'), '/v1/disk/public/resources/public-settings'];
+        yield 'change' => [static function (HttpPublications $p): void {
+            $p->changeSettings('app:/docs/a.pdf', availableUntil: 60);
+        }, '/v1/disk/public/resources/public-settings'];
+        yield 'available' => [static fn(HttpPublications $p): mixed => $p->availableSettings('app:/docs/a.pdf'), '/v1/disk/public/resources/public-settings/available-settings'];
+    }
+
+    /**
+     * @param \Closure(HttpPublications): mixed $call
+     */
+    #[DataProvider('settings_calls')]
+    public function test_settings_resolve_a_path_of_the_application_folder(\Closure $call, string $endpoint): void
+    {
+        // Live API, 09.12.2026: public-settings answers 404 for "app:/…"; it needs the real "disk:/Приложения/…".
+        $http = new FakeHttpClient(
+            $this->json(200, ['path' => 'disk:/Приложения/My App/docs/a.pdf']),
+            $this->json(200, ['permissions' => []]),
+        );
+
+        $call($this->publications($http));
+
+        [$meta, $settings] = array_map(static fn(array $sent): \Psr\Http\Message\RequestInterface => $sent['request'], $http->sent);
+        parse_str($meta->getUri()->getQuery(), $metaQuery);
+        parse_str($settings->getUri()->getQuery(), $query);
+        self::assertSame(['/v1/disk/resources', 'app:/docs/a.pdf', 'path'], [$meta->getUri()->getPath(), $metaQuery['path'] ?? null, $metaQuery['fields'] ?? null]);
+        self::assertSame([$endpoint, 'disk:/Приложения/My App/docs/a.pdf'], [$settings->getUri()->getPath(), $query['path'] ?? null]);
+    }
+
+    public function test_a_disk_path_needs_no_extra_request(): void
+    {
+        $http = new FakeHttpClient($this->json(200, ['permissions' => []]));
+
+        $this->publications($http)->availableSettings('disk:/docs/a.pdf');
+
+        self::assertCount(1, $http->sent);
+    }
+
+    public function test_an_answer_without_a_path_is_unexpected(): void
+    {
+        $this->expectException(UnexpectedResponse::class);
+
+        $this->publications(new FakeHttpClient($this->json(200, ['name' => 'a.pdf'])))->settings('app:/a.pdf');
+    }
+
     public function test_the_password_stays_out_of_the_settings(): void
     {
         $settings = $this->publications(new FakeHttpClient($this->json(200, ['available_until' => 604800, 'password' => 'absde'])))->settings('/a');

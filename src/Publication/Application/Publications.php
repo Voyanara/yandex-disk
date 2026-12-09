@@ -55,7 +55,8 @@ interface Publications
     public function list(?ResourceType $type = null, int $pageSize = 100): iterable;
 
     /**
-     * Access settings of a published resource: link lifetime, who has access and whether a password is set.
+     * Access settings of a published resource: link lifetime, who has access and whether a password is set. For an
+     * "app:/..." path it takes one more request: these methods of the API need the real "disk:/Приложения/..." path.
      *
      * @see https://yandex.ru/dev/disk-api/doc/ru/reference/public-settings-get
      *

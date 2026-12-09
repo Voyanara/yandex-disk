@@ -270,6 +270,8 @@ $disk->publicResources()->saveToDisk('https://yadi.sk/d/AaaBbb1122Ccc', name: 'r
 
 By default the file goes to the Downloads folder under its own name. The SDK waits when the Disk saves it
 asynchronously.
+These API methods (like the access settings) do not understand `app:/…` paths: for them the SDK first reads the
+real path `disk:/Приложения/<name>/…` (one more request).
 
 ### Asynchronous operations
 

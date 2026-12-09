@@ -73,7 +73,8 @@ interface PublicResources
      *
      * @param string|null      $name   the name to save under; the original name by default
      * @param string|Path|null $folder where to save; the Downloads folder of the Disk by default
-     *                                 (DiskInfo::$systemFolders["downloads"])
+     *                                 (DiskInfo::$systemFolders["downloads"]); an "app:/..." folder takes one more
+     *                                 request, the API needs the real "disk:/Приложения/..." path
      *
      * @throws InvalidValue      for a malformed key, path, name or folder
      * @throws NotFound
