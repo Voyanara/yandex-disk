@@ -31,7 +31,7 @@ use Voyanara\YandexDisk\Shared\Domain\YandexHosts;
 final readonly class ApiClient
 {
     private const string BASE_URL = 'https://' . YandexHosts::API_HOST;
-    public const string USER_AGENT = 'voyanara-yandex-disk/0 (+https://github.com/Voyanara/yandex-disk)';
+    public const string USER_AGENT = 'voyanara-yandex-disk/1 (+https://github.com/Voyanara/yandex-disk)';
     /** The methods the SDK uses; only PATCH carries a body (JSON, see sendJson()). */
     private const array METHODS = ['GET', 'PUT', 'POST', 'DELETE'];
     private const array JSON_METHODS = ['PATCH'];

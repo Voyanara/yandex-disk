@@ -2,8 +2,7 @@
 
 ## Supported versions
 
-The package is in 0.x. Security fixes are released for the latest 0.x version only.
-After 1.0.0, for the latest minor version.
+Security fixes are released for the latest minor version of 1.x.
 
 ## Reporting a vulnerability
 

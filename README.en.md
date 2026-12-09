@@ -597,15 +597,15 @@ to depart from the default behaviour. All of these are deliberate:
   page (100 items) skips or repeats items: collect the listing first (`iterator_to_array()`, `->toArray()`).
 - **Checksum:** md5 by default, sha256 on request; other algorithms give `ChecksumAlgoIsNotSupported`.
 - **MIME type** of a file without an extension is `application/octet-stream`.
-- **No `publicUrl()` and `temporaryUrl()` in 0.1** (in Laravel `url()` throws, and `temporaryUrl()` is set up with the recipe above).
+- **No `publicUrl()` and `temporaryUrl()`** (in Laravel `url()` throws, and `temporaryUrl()` is set up with the recipe above).
 - **A write answered with 202.** When the uploader took the file (202) but the Disk shows it a little later, the
   adapter waits up to 10 seconds until the file is visible. The SDK itself does not wait for read-after-write anywhere else.
 - Copying and moving an existing file onto the same path do nothing; deleting a missing file or folder is not an error.
 
 ## Backward compatibility (BC)
 
-Before `1.0.0` the public API may change between minor versions; changes are listed in the [CHANGELOG](CHANGELOG.md).
-`1.0.0` will come after a few weeks of use without an API change.
+The package follows [Semantic Versioning](https://semver.org/): the public API does not break within `1.x`; breaking
+changes may come only in `2.0.0`. Changes are listed in the [CHANGELOG](CHANGELOG.md).
 
 The interfaces (`Resources`, `Transfers`, `Trash`, `Operations`, `Publications`, `PublicResources`) exist so that
 you can **consume** the SDK and replace it in tests. Your own implementations of these interfaces are not covered
@@ -614,8 +614,8 @@ are internal.
 
 ## Roadmap
 
-0.1 covers all 25 methods of a personal Disk. 0.2 adds the OAuth command `yandex-disk:token` to get a token and
-access settings right in `publish()` (now a separate `changeSettings()`).
+1.0 covers all 25 methods of a personal Disk. Next, in minor versions: the OAuth command `yandex-disk:token` to get
+a token and access settings right in `publish()` (now a separate `changeSettings()`).
 Later, on request: shared disks (`vd:` paths). Not planned: admin methods and managing shared disks.
 
 ## Moving from arhitector/yandex and s00d/yandex

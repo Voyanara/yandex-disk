@@ -4,7 +4,9 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-09
+
+First release.
 
 ### Added
 
@@ -28,3 +30,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `php artisan yandex-disk:status` (checks the package client config, not the tokens of single disks).
 - `InMemoryDisk` for tests.
 - Documentation in Russian and English, a short section on moving from `arhitector/yandex` and `s00d/yandex`, `SECURITY.md`.
+
+[1.0.0]: https://github.com/Voyanara/yandex-disk/releases/tag/v1.0.0
