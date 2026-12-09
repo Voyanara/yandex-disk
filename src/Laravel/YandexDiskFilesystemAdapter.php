@@ -18,7 +18,7 @@ use Voyanara\YandexDisk\YandexDisk;
  * temporaryUrl() works once the application defines it, e.g. a signed route that streams the file:
  *
  *     Storage::disk('yandex')->buildTemporaryUrlsUsing(
- *         fn (string $path, DateTimeInterface $expiration) => URL::temporarySignedRoute('yandex.file', $expiration, ['path' => $path]),
+ *         fn (string $path, DateTimeInterface $expiration) => URL::temporarySignedRoute('yandex.download', $expiration, ['path' => $path]),
  *     );
  */
 final class YandexDiskFilesystemAdapter extends FilesystemAdapter

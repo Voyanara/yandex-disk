@@ -6,7 +6,8 @@ namespace Voyanara\YandexDisk\Shared\Application\Exception;
 
 /**
  * 401: the token is missing, expired or revoked. Yandex ID revokes all tokens when the password is changed or the user
- * signs out everywhere (docs-official/spec/80-oauth.md §7), so a scheduled job may start failing with this one day.
+ * signs out everywhere (https://yandex.ru/dev/id/doc/ru/tokens/token-invalidate), so a scheduled job may start failing
+ * with this one day.
  */
 final class Unauthorized extends ApiRequestFailed
 {

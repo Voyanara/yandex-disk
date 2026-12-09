@@ -60,7 +60,8 @@
     "suggest": {
         "league/flysystem": "Enables the Flysystem v3 adapter and the Laravel Storage disk (Laravel already ships it).",
         "guzzlehttp/guzzle": "Any PSR-18 client works. With Guzzle the SDK sets connect and stall timeouts suitable for large files; needs ext-curl for streaming uploads.",
-        "symfony/http-client": "PSR-18 client that streams large downloads without buffering them to a temporary file."
+        "symfony/http-client": "PSR-18 client that streams large downloads without buffering them to a temporary file.",
+        "league/flysystem-read-only": "Needed for the read-only option of Laravel disks."
     },
     "conflict": {
         "league/flysystem": ">=3.0 <3.25.1 || >=4.0"

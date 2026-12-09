@@ -15,8 +15,8 @@ use Voyanara\YandexDisk\Shared\Infrastructure\Http\ApiAnswer;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\ApiClient;
 
 /**
- * GET of the operation link (docs-official/spec/10-files.md, "Статус операции"). The link is requested exactly as
- * the API gave it; ApiClient refuses anything outside cloud-api.yandex.net/v1/.
+ * GET of the operation link (https://yandex.ru/dev/disk-api/doc/ru/reference/operations). The link is requested exactly
+ * as the API gave it; ApiClient refuses anything outside cloud-api.yandex.net/v1/.
  *
  * @internal
  */

@@ -17,7 +17,7 @@ use Voyanara\YandexDisk\Shared\Infrastructure\Http\TransferClient;
 
 /**
  * GET /v1/disk/resources/upload and /download for a link, then the transfer itself without the token
- * (docs-official/spec/10-files.md).
+ * (https://yandex.ru/dev/disk-api/doc/ru/reference/upload, https://yandex.ru/dev/disk-api/doc/ru/reference/content).
  *
  * @internal
  */

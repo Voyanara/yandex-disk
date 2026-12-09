@@ -9,10 +9,10 @@ use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
 /**
  * Validation and normalisation shared by {@see Path} and {@see TrashPath}.
  *
- * Limits (docs-official/spec/00-general.md §3): a name up to 255 characters, a path up to 32760 characters, counted
- * in Unicode code points without the scheme. For "app:/" the server adds its own prefix, so a path accepted here may
- * still be too long for the server. The API does not resolve "." and ".." (Polygon run 08.12.2026), so such segments
- * are refused instead of being sent as literal names.
+ * Limits (https://yandex.ru/dev/disk-api/doc/ru/reference/upload): a name up to 255 characters, a path up to 32760
+ * characters, counted in Unicode code points without the scheme. For "app:/" the server adds its own prefix, so a path
+ * accepted here may still be too long for the server. The API does not resolve "." and ".." (a test run against the
+ * live API, 08.12.2026), so such segments are refused instead of being sent as literal names.
  *
  * @internal
  */

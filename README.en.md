@@ -41,7 +41,7 @@ Only the REST API (`cloud-api.yandex.net`) is used. WebDAV is not used and not p
 - [Differences from the Flysystem contract](#differences-from-the-flysystem-contract)
 - [Backward compatibility (BC)](#backward-compatibility-bc)
 - [Roadmap](#roadmap)
-- [Migrating from another package](#migrating-from-another-package)
+- [Moving from arhitector/yandex and s00d/yandex](#moving-from-arhitectoryandex-and-s00dyandex)
 - [License](#license)
 
 ## Installation
@@ -74,8 +74,10 @@ You need a Yandex ID OAuth token with Disk rights. In short:
 
 1. Create an application at [oauth.yandex.com](https://oauth.yandex.com/).
 2. Pick the rights. To work only in the application folder, `cloud_api:disk.app_folder` is enough
-   (the folder `Applications/<app name>`, path `app:/`). For the whole Disk you need `cloud_api:disk.read`
-   and `cloud_api:disk.write`; `info()` also needs `cloud_api:disk.info`.
+   (the folder `Applications/<app name>`, path `app:/`) for working with files. For the whole Disk you need
+   `cloud_api:disk.read` and `cloud_api:disk.write`. If you use `info()` or `php artisan yandex-disk:status`, add
+   `cloud_api:disk.info`: both call `GET /v1/disk`, and without that right the answer is 403
+   (the `status` command prints a hint).
 3. Get the token and keep it in an environment variable, for example `YANDEX_DISK_TOKEN`.
 
 Details and ways to get a token: [the quick start of the Yandex documentation](https://yandex.ru/dev/disk-api/doc/ru/concepts/quickstart) (in Russian).
@@ -165,8 +167,9 @@ Large files:
 - A local file is written under a temporary name next to it and replaces the target only when complete.
   A failure leaves an existing file as it was.
 - A body that can be rewound (a file, `php://temp`) is sent again with a fresh link after 429 or an uploader failure.
-  A stream that cannot be rewound (a pipe, a socket) or one of unknown length is sent once with
-  `Transfer-Encoding: chunked`, without retries and without a buffer on disk.
+  A stream that cannot be rewound (a pipe, a socket) is sent once with `Transfer-Encoding: chunked`, without
+  retries and without a buffer on disk. A rewindable stream of unknown length also goes with
+  `Transfer-Encoding: chunked`, but it is retried.
 - Without `overwrite` an existing file gives `Conflict`. The parent folder must exist.
 - The account's file size limit is in `info()->maxFileSize`; going over it gives `UploadLimitExceeded`.
 - A folder is downloaded as a zip archive.
@@ -295,11 +298,12 @@ The default policy is `ExponentialBackoff`: 3 attempts, base 0.5 s, ceiling 30 s
 |---|---|
 | GET, HEAD | 429, 500, 502, 503, 504, network errors |
 | PUT, POST, PATCH, DELETE | 429 only |
-| Upload | 429, 500, 502, 503, 504 from the uploader; a network error only with `overwrite: true`. Every repetition gets a new link |
+| Upload | 429, 500, 502, 503, 504 from the uploader; a network error only with `overwrite: true` and a body that can be rewound. Every repetition gets a new link |
 | Download | before the body is handed out: again with a new link; after that: no |
 
 Never repeated: 401, 403, 413, 423, 507 and other 4xx. `Retry-After` is honoured as a minimum pause; if it is above
-the ceiling, the SDK throws `RateLimitExceeded` with `retryAfter` at once instead of sleeping for an hour.
+the ceiling, the SDK does not sleep for an hour but throws at once an exception with `retryAfter`: for 429 it is
+`RateLimitExceeded`, for 503 it is `ApiError` (its `retryAfter` is set too).
 
 ```php
 use Voyanara\YandexDisk\Shared\Application\ExponentialBackoff;
@@ -347,7 +351,12 @@ Constructor: `new YandexDiskAdapter(Resources $resources, Transfers $transfers, 
 - `$root` is the root of the adapter: all Flysystem paths are relative to it. By default it is the application folder `app:/`.
   The root of the whole Disk is `'disk:/'`.
 - `$trash`: `true` makes `delete()` and `deleteDirectory()` move to the Trash instead of deleting for good.
-- Parent folders are created on write; overwriting a file is allowed.
+- Parent folders are created on write, copy and move; overwriting a file is allowed.
+- Reading, copying, moving and `delete()` check the type first (one more request): they do not treat a folder as a
+  file, see [the differences](#differences-from-the-flysystem-contract).
+- Listings are lazy, pages of 100 items are read by offset. If you change a folder of more than one page while
+  iterating it, collect the listing first: `iterator_to_array($adapter->listContents(...))` or
+  `$filesystem->listContents(...)->toArray()`.
 - Checksum: `checksum()` gives md5 by default, `['checksum_algo' => 'sha256']` gives sha256.
 
 Differences from the Flysystem contract are in [their own section](#differences-from-the-flysystem-contract).
@@ -372,7 +381,8 @@ Storage::disk('yandex')->put('reports/2026-12.csv', $csv);
 Storage::disk('yandex')->download('reports/2026-12.csv');
 ```
 
-The token is read lazily: the application boots without it, and the error appears at the first use of the Disk.
+The token is read lazily: the application boots without it, and the error (`MissingToken`) appears at the first use
+of the client or the disk.
 
 ### Configuration
 
@@ -385,10 +395,10 @@ php artisan vendor:publish --tag=yandex-disk-config
 | Key | Default | Meaning |
 |---|---|---|
 | `token` | `env('YANDEX_DISK_TOKEN')` | OAuth token |
-| `root` | `app:/` (`YANDEX_DISK_ROOT`) | root of the `yandex` disk |
-| `trash` | `false` | delete to the Trash instead of for good |
-| `retry` | `attempts` 3, `base_delay` 0.5, `max_delay` 30 | retry policy, seconds |
-| `operation_timeout` | `600` | seconds to wait for an asynchronous operation |
+| `root` | `app:/` (`YANDEX_DISK_ROOT`) | root of the `yandex` disk: must start with `app:/`, `disk:/` or `/`; a bare `backups` is refused (it would silently mean the whole Disk) |
+| `trash` | `false` (`YANDEX_DISK_TRASH`) | delete to the Trash instead of for good |
+| `retry` | `attempts` 3, `base_delay` 0.5, `max_delay` 30 | retry policy, seconds; `attempts` = 1 switches retries off. Variables `YANDEX_DISK_RETRY_ATTEMPTS`, `YANDEX_DISK_RETRY_BASE_DELAY`, `YANDEX_DISK_RETRY_MAX_DELAY` |
+| `operation_timeout` | `600` (`YANDEX_DISK_OPERATION_TIMEOUT`) | seconds to wait for an asynchronous operation |
 
 ### Your own disks
 
@@ -404,6 +414,25 @@ php artisan vendor:publish --tag=yandex-disk-config
     ],
 ],
 ```
+
+Options of a disk: `token`, `root`, `trash` (each falls back to `config/yandex-disk.php`), and Laravel's `prefix`
+and `read-only`.
+
+- A disk with its own token gets its own client with the same retries and timeouts; the `client()` of that disk works
+  with its token. A disk with the package token needs no client of its own: it takes the shared one.
+- `prefix` becomes part of the root: `root` `app:/reports` and `prefix` `2026` give `app:/reports/2026`. `scoped`
+  disks work the same way:
+
+```php
+'tenant' => ['driver' => 'scoped', 'disk' => 'yandex', 'prefix' => 'tenants/1'],
+```
+
+  The automatically added `yandex` disk sets `'directory_separator' => '/'`. If the parent of a `scoped` disk is a
+  disk of your own with the `yandex-disk` driver, set `directory_separator` there too.
+
+- `'read-only' => true` makes the disk read-only. It needs `league/flysystem-read-only`
+  (`composer require league/flysystem-read-only`), as for any Laravel disk; without it you get a `LogicException`.
+- The token and `prefix` are not kept in the config of the adapter itself (`dd(Storage::disk('yandex'))`).
 
 ### The SDK from Laravel
 
@@ -423,7 +452,9 @@ YandexDisk::publications()->publish('app:/reports/2026-12.csv');
 The container binds `YandexDisk` and the interfaces `Resources`, `Transfers`, `Trash`, `Operations`, `Publications`
 and `PublicResources`: ask for them in a constructor.
 
-A custom PSR-18 client: bind it in the container as `yandex-disk.http_client`.
+`YandexDisk` is built at first use and is then one per application. A custom PSR-18 client: bind it in the
+container as `yandex-disk.http_client` (the constant `YandexDiskServiceProvider::HTTP_CLIENT`) before the client is
+first used. Binding anything but a PSR-18 client gives a `LogicException`.
 
 ```php
 $this->app->bind('yandex-disk.http_client', fn () => new \GuzzleHttp\Client(['proxy' => 'http://proxy:3128']));
@@ -435,7 +466,11 @@ $this->app->bind('yandex-disk.http_client', fn () => new \GuzzleHttp\Client(['pr
 php artisan yandex-disk:status
 ```
 
-Shows whether a token is set, the mode (application folder or whole Disk), free space, `max_file_size` and the Trash size.
+Checks the token and root of `config/yandex-disk.php`, that is the package client (container and facade). The root
+is parsed as a path: an invalid root gives an error. The command calls `GET /v1/disk`, so the token needs
+`cloud_api:disk.info` (or `disk.read`); on 403 it prints a hint. It shows the mode (application folder or whole
+Disk, from the parsed path), total, used and free space, `max_file_size` and the Trash size.
+Disks with a token or root of their own are not checked. The token itself is never printed.
 
 ### Links
 
@@ -500,12 +535,20 @@ to depart from the default behaviour. All of these are deliberate:
   (`'trash' => true` in Laravel) they move to the Trash. The SDK method `Resources::delete()`, by contrast, moves
   to the Trash by default, like the API. The Trash does not free space.
 - **The root is not deleted.** `deleteDirectory()` of the root (`''`, `'/'`) is refused.
+- **The type is checked first** (one more request per operation):
+  - `read()` and `readStream()` of a folder give `UnableToReadFile`, not a zip archive as `Transfers::download()` does;
+  - `copy()` and `move()` of a folder, or onto an existing folder, are refused (`UnableToCopyFile`,
+    `UnableToMoveFile`): otherwise the Disk would replace the folder and everything in it with the file;
+  - `delete()` of a folder gives `UnableToDeleteFile`: folders have `deleteDirectory()`. A file is deleted with an
+    md5 check (when the Disk reports a checksum), so only the file that was checked goes, not one put in its place meanwhile.
+- **Listings are lazy**, pages are read by offset. Deleting or adding items while iterating a folder of more than one
+  page (100 items) skips or repeats items: collect the listing first (`iterator_to_array()`, `->toArray()`).
 - **Checksum:** md5 by default, sha256 on request; other algorithms give `ChecksumAlgoIsNotSupported`.
 - **MIME type** of a file without an extension is `application/octet-stream`.
-- **No `publicUrl()` and `temporaryUrl()` in 0.1** (in Laravel `temporaryUrl()` is set up with the recipe above).
+- **No `publicUrl()` and `temporaryUrl()` in 0.1** (in Laravel `url()` throws, and `temporaryUrl()` is set up with the recipe above).
 - **A write answered with 202.** When the uploader took the file (202) but the Disk shows it a little later, the
   adapter waits up to 10 seconds until the file is visible. The SDK itself does not wait for read-after-write anywhere else.
-- Copying and moving onto the same path do nothing; deleting a missing file is not an error.
+- Copying and moving an existing file onto the same path do nothing; deleting a missing file or folder is not an error.
 
 ## Backward compatibility (BC)
 
@@ -526,13 +569,20 @@ are internal.
 - a file list by type (files) and recently uploaded files (last-uploaded);
 - `custom_properties` and access management (`accesses`).
 
-If the migration table shows that something here is needed at once, it moves into 0.1.
+If something here turns out to be needed at once, it moves into 0.1.
 Later, on request: shared disks (`vd:` paths). Not planned: admin methods and managing shared disks.
 
-## Migrating from another package
+## Moving from arhitector/yandex and s00d/yandex
 
-A guide "Migrating from `arhitector/yandex` and `s00d/yandex`", including the old Flysystem v1 adapter:
-[docs/migration.en.md](docs/migration.en.md).
+- There is no compatibility layer: the API is new, calls are grouped into `resources()`, `transfers()`, `trash()`,
+  `publications()`.
+- If you only need PHP 8.4, `s00d/yandex` is enough. Come here for the Laravel Storage disk, Flysystem v3, streams
+  and retries.
+- The `arhitector/yandex-disk-flysystem` adapter (Flysystem v1) is replaced by `YandexDiskAdapter` (Flysystem 3.25.1+).
+- During the move the core can be installed next to the old adapter on Flysystem 1.x: the conflict covers only
+  Flysystem 3.0-3.25.0 and 4.x.
+- Deleting: the SDK `delete()` moves to the Trash by default, the Flysystem adapter deletes for good (`trash: true`
+  moves to the Trash).
 
 ## License
 

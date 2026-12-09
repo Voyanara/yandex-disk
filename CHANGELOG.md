@@ -16,7 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Waiting for asynchronous operations (`OperationFailed`, `OperationTimedOut`, `operations()->wait()`).
 - The OAuth token is sent only to `cloud-api.yandex.net` and is masked in dumps and exceptions.
 - Flysystem v3 adapter `YandexDiskAdapter` (without visibility; permanent delete by default, `trash: true` for the Trash).
-- Laravel 12-13 bridge: the `yandex` disk and the `yandex-disk` driver, config, facade, bound interfaces,
-  `php artisan yandex-disk:status`.
+  Reading, copying, moving and `delete()` check the type first: a folder is not read, copied, moved or deleted as a
+  file, and `delete()` removes only the file it checked (md5). Listings are lazy and paged by offset.
+- Laravel 12-13 bridge: the `yandex` disk and the `yandex-disk` driver (options `token`, `root`, `trash`, `prefix`,
+  `read-only`; scoped disks; a disk with its own token gets its own client), config `config/yandex-disk.php`, facade,
+  bound interfaces, the `yandex-disk.http_client` binding for your own PSR-18 client, and
+  `php artisan yandex-disk:status` (checks the package client config, not the tokens of single disks).
 - `InMemoryDisk` for tests.
-- Documentation in Russian and English, a guide for migrating from `arhitector/yandex` and `s00d/yandex`, `SECURITY.md`.
+- Documentation in Russian and English, a short section on moving from `arhitector/yandex` and `s00d/yandex`, `SECURITY.md`.

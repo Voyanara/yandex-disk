@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\NetworkExceptionInterface;
 use Psr\Http\Message\RequestInterface;
 use RuntimeException;
+use Voyanara\YandexDisk\Shared\Application\Exception\ApiError;
 use Voyanara\YandexDisk\Shared\Application\Exception\MessageText;
 use Voyanara\YandexDisk\Shared\Application\Exception\OperationFailed;
 use Voyanara\YandexDisk\Shared\Application\Exception\OperationTimedOut;
@@ -78,6 +79,21 @@ final class ExceptionsTest extends TestCase
 
         self::assertStringNotContainsString("\n", $message);
         self::assertLessThan(300, mb_strlen($message));
+    }
+
+    public function test_api_error_message_drops_queries_of_urls_in_the_server_text(): void
+    {
+        $failure = new ApiError(400, 'BadRequest', 'Bad link https://downloader.disk.yandex.ru/disk/abc?sign=SIGNSECRET&uid=1 given', null, [], 'GET /v1/disk');
+
+        self::assertStringNotContainsString('SIGNSECRET', $failure->getMessage());
+        self::assertStringContainsString('https://downloader.disk.yandex.ru/disk/abc', $failure->getMessage());
+    }
+
+    public function test_api_error_message_drops_queries_of_urls_in_the_localised_text(): void
+    {
+        $failure = new ApiError(400, null, null, 'См. https://disk.yandex.ru/d/x?public_key=PUBSECRET', [], 'GET /v1/disk');
+
+        self::assertStringNotContainsString('PUBSECRET', $failure->getMessage());
     }
 
     public function test_message_text_removes_invisible_and_bidi_characters(): void

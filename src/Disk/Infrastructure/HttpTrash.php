@@ -18,8 +18,9 @@ use Voyanara\YandexDisk\Shared\Infrastructure\Http\JsonFields;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\Pages;
 
 /**
- * /v1/disk/trash/resources (docs-official/spec/20-publish-public-trash.md, "Корзина"). The Polygon run of 08.12.2026
- * showed that "trash:/" paths are accepted, restoring a folder answers 202 and only "deleted"/"created" sort.
+ * /v1/disk/trash/resources (https://yandex.ru/dev/disk-api/doc/ru/reference/trash-delete,
+ * https://yandex.ru/dev/disk-api/doc/ru/reference/trash-restore). A test run against the live API (08.12.2026) showed
+ * that "trash:/" paths are accepted, restoring a folder answers 202 and only "deleted"/"created" sort.
  *
  * @internal
  */

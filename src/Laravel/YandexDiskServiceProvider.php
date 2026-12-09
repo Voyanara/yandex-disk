@@ -66,7 +66,8 @@ final class YandexDiskServiceProvider extends ServiceProvider
         $this->booting(function (): void {
             $config = $this->app->make(Repository::class);
             if (!$config->has('filesystems.disks.yandex')) {
-                $config->set('filesystems.disks.yandex', ['driver' => 'yandex-disk']);
+                // Laravel joins prefixes of scoped disks with directory_separator ?? DIRECTORY_SEPARATOR (a backslash on Windows).
+                $config->set('filesystems.disks.yandex', ['driver' => 'yandex-disk', 'directory_separator' => '/']);
             }
         });
     }

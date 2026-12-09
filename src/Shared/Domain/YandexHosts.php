@@ -8,15 +8,16 @@ namespace Voyanara\YandexDisk\Shared\Domain;
  * The single host policy of the SDK.
  *
  * The OAuth token goes only to the REST API host. File contents travel through Yandex upload, download and storage
- * hosts without the token: the Polygon run of 08.12.2026 showed that download links and their 302 redirects work
- * without it. Any other address is refused, so a tampered response cannot redirect the SDK elsewhere.
+ * hosts without the token: a test run against the live API (08.12.2026) showed that download links and their 302
+ * redirects work without it. Any other address is refused, so a tampered response cannot redirect the SDK elsewhere.
  */
 final class YandexHosts
 {
     public const string API_HOST = 'cloud-api.yandex.net';
 
     /**
-     * Seen on the Polygon: uploader…disk.yandex.net, downloader.disk.yandex.ru, mds.storage.yandex.net.
+     * Seen in a test run against the live API (08.12.2026): uploader…disk.yandex.net, downloader.disk.yandex.ru,
+     * mds.storage.yandex.net.
      * In the documentation: uploader…dst.yandex.net, downloader.dst.yandex.ru.
      */
     public const array TRANSFER_HOST_SUFFIXES = [

@@ -22,8 +22,8 @@ use Voyanara\YandexDisk\Shared\Infrastructure\Http\Pages;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\TransferClient;
 
 /**
- * /v1/disk/public/resources (docs-official/spec/20-publish-public-trash.md, "Чужие публичные ресурсы"). Works
- * without the token (Polygon 08.12.2026: meta, download link and the file itself answered without it).
+ * /v1/disk/public/resources (https://yandex.ru/dev/disk-api/doc/ru/reference/public). Works without the token (a test
+ * run against the live API, 08.12.2026: meta, download link and the file itself answered without it).
  *
  * The key travels inside the SDK only as a PublicKey (masked in dumps and traces) and becomes a string only in the
  * query of a request.

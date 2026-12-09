@@ -481,8 +481,9 @@ final class YandexDiskAdapterBehaviourTest extends TestCase
     {
         $this->disk->memory->createFolder('app:/d');
 
-        $this->failure(fn() => $relocate($this->adapter(), 'd', 'e'), $expected);
+        $e = $this->failure(fn() => $relocate($this->adapter(), 'd', 'e'), $expected);
 
+        self::assertStringEndsWith('because the source is a folder.', $e->getMessage());
         self::assertSame(['get app:/d'], $this->disk->calls);
         self::assertFalse($this->disk->memory->exists('app:/e'));
     }
@@ -499,7 +500,9 @@ final class YandexDiskAdapterBehaviourTest extends TestCase
         $this->disk->memory->createFolder('app:/d');
         $this->disk->memory->upload('app:/d/keep.txt', $this->resource('keep'));
 
-        $this->failure(fn() => $relocate($this->adapter(), 'a.txt', 'd'), $expected);
+        $e = $this->failure(fn() => $relocate($this->adapter(), 'a.txt', 'd'), $expected);
+
+        self::assertStringEndsWith('because the destination is a folder.', $e->getMessage());
 
         self::assertSame(['get app:/a.txt', 'get app:/d'], $this->disk->calls);
         self::assertTrue($this->disk->memory->exists('app:/d/keep.txt'));

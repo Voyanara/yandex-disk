@@ -14,7 +14,7 @@ use ReflectionMethod;
 
 /**
  * FilesystemAdapterTestCase marks its tests with docblocks that PHPUnit 12+ ignores: a test of the contract that is
- * not declared again with attributes in YandexDiskAdapterTest would silently never run.
+ * not declared again with attributes in FlysystemContract would silently never run.
  */
 final class ContractCoverageTest extends TestCase
 {
@@ -37,9 +37,9 @@ final class ContractCoverageTest extends TestCase
             }
 
             $tests += isset($expected[Test::class]) ? 1 : 0;
-            $own = new ReflectionMethod(YandexDiskAdapterTest::class, $method->getName());
+            $own = new ReflectionMethod(FlysystemContract::class, $method->getName());
             foreach (array_keys($expected) as $attribute) {
-                if ($own->getDeclaringClass()->getName() !== YandexDiskAdapterTest::class || $own->getAttributes($attribute) === []) {
+                if ($own->getDeclaringClass()->getName() !== FlysystemContract::class || $own->getAttributes($attribute) === []) {
                     $missing[] = $method->getName() . ' needs #[' . substr($attribute, (int) strrpos($attribute, '\\') + 1) . ']';
                 }
             }

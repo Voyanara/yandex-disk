@@ -17,9 +17,9 @@ use Voyanara\YandexDisk\Shared\Infrastructure\Http\JsonFields;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\Pages;
 
 /**
- * publish, unpublish and the list of published resources (docs-official/spec/20-publish-public-trash.md).
- * Publishing without a body works (Polygon 08.12.2026, 28-publish.json) and answers only a Link: the key and the link
- * are read with a second request.
+ * publish, unpublish and the list of published resources (https://yandex.ru/dev/disk-api/doc/ru/reference/publish).
+ * Publishing without a body works (a test run against the live API, 08.12.2026) and answers only a Link: the key and
+ * the link are read with a second request.
  *
  * @internal
  */

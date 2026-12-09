@@ -8,8 +8,10 @@ use Illuminate\Console\Command;
 use Illuminate\Contracts\Config\Repository;
 use InvalidArgumentException;
 use Symfony\Component\Console\Attribute\AsCommand;
+use Voyanara\YandexDisk\Disk\Domain\Path;
 use Voyanara\YandexDisk\Laravel\MissingToken;
 use Voyanara\YandexDisk\Laravel\Settings;
+use Voyanara\YandexDisk\Shared\Application\Exception\ApiRequestFailed;
 use Voyanara\YandexDisk\Shared\Application\Exception\YandexDiskFailed;
 use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
 use Voyanara\YandexDisk\YandexDisk;
@@ -34,18 +36,21 @@ final class StatusCommand extends Command
     {
         try {
             $settings = new Settings($config);
-            $root = $settings->root();
+            $root = Path::fromString($settings->root());
             $info = $this->laravel->make(YandexDisk::class)->info();
         } catch (MissingToken|InvalidValue|InvalidArgumentException|YandexDiskFailed $e) {
             // Messages of the SDK never contain the token (AccessToken and the exceptions are built for that).
             $this->components->error($e->getMessage());
+            if ($e instanceof ApiRequestFailed && $e->status === 403) {
+                $this->components->warn('The token may lack the right cloud_api:disk.info: this command (and info()) needs it besides cloud_api:disk.app_folder.');
+            }
 
             return self::FAILURE;
         }
 
         $this->components->twoColumnDetail('Client', 'package config (yandex-disk.*)');
-        $this->components->twoColumnDetail('Token', 'set');
-        $this->components->twoColumnDetail('Mode', (str_starts_with($root, 'app:') ? 'application folder' : 'full Disk') . ' (' . $root . ')');
+        $this->components->twoColumnDetail('Token', 'valid (the Disk answered)');
+        $this->components->twoColumnDetail('Mode', ($root->isAppFolder() ? 'application folder' : 'full Disk') . ' (' . $root->value . ')');
         $this->components->twoColumnDetail('Total space', $this->size($info->totalSpace));
         $this->components->twoColumnDetail('Used space', $this->size($info->usedSpace));
         $this->components->twoColumnDetail('Free space', $this->size($info->freeSpace()));

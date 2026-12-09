@@ -8,12 +8,13 @@ namespace Voyanara\YandexDisk\Shared\Application\Exception;
  * The API answered with an error status (4xx or 5xx). getCode() returns the status.
  *
  * The documented body is {"error": "<code>", "description": "<technical text>", "message": "<localised text>"}
- * (docs-official/spec/00-general.md §5); any of the fields may be missing, for example when a balancer answers.
- * Subclasses exist only where callers branch or extra data is available; everything else is {@see ApiError}.
+ * (https://yandex.ru/dev/disk-api/doc/ru/reference/response-objects); any of the fields may be missing, for example
+ * when a balancer answers. Subclasses exist only where callers branch or extra data is available; everything else is
+ * {@see ApiError}.
  *
- * The message is cleaned and short. The properties keep the raw strings of the server (they may contain control
- * characters and paths of the user), and $payload may contain personal data (login, uid of a blocked user):
- * do not print them unescaped.
+ * The message is cleaned (queries of URLs removed) and short. The properties keep the raw strings of the server (they
+ * may contain control characters and paths of the user), and $payload may contain personal data (login, uid of a
+ * blocked user): do not print them unescaped.
  */
 abstract class ApiRequestFailed extends YandexDiskFailed implements OutcomeMayBeUnknown
 {
@@ -41,7 +42,7 @@ abstract class ApiRequestFailed extends YandexDiskFailed implements OutcomeMayBe
         public readonly ?int $retryAfter = null,
     ) {
         $this->operation = MessageText::clean($operation, 100);
-        $details = rtrim(MessageText::clean($description ?? $apiMessage ?? '', 200), '. ');
+        $details = rtrim(MessageText::clean(MessageText::withoutQueries($description ?? $apiMessage ?? ''), 200), '. ');
 
         parent::__construct(\sprintf(
             'Yandex Disk API: HTTP %d%s at %s: %s.%s%s%s',

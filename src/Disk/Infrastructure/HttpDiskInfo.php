@@ -11,7 +11,8 @@ use Voyanara\YandexDisk\Shared\Application\Exception\UnexpectedResponse;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\ApiClient;
 
 /**
- * GET /v1/disk (docs-official/spec/10-files.md, "Данные о Диске пользователя"; fields: 90-objects.md, Disk).
+ * GET /v1/disk (https://yandex.ru/dev/disk-api/doc/ru/reference/capacity; fields:
+ * https://yandex.ru/dev/disk-api/doc/ru/reference/response-objects).
  *
  * total_space and used_space are required; every other field is optional, and an unusual value of an optional field
  * (a negative "no limit", a string) reads as null instead of breaking the answer.

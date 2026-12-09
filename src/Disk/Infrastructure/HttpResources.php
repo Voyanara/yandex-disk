@@ -16,7 +16,8 @@ use Voyanara\YandexDisk\Shared\Infrastructure\Http\ApiClient;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\Pages;
 
 /**
- * /v1/disk/resources: meta, create-folder, copy, move, delete (docs-official/spec/10-files.md).
+ * /v1/disk/resources: meta, create-folder, copy, move, delete (https://yandex.ru/dev/disk-api/doc/ru/reference/meta and
+ * the neighbouring pages).
  *
  * @internal
  */

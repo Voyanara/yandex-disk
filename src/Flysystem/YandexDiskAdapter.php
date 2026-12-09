@@ -60,7 +60,8 @@ use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
  * - a file of an unknown type has the MIME type "application/octet-stream" instead of none;
  * - checksums: "md5" (default) and "sha256" as reported by the Disk, without downloading the file;
  * - reading, copying, moving and deleting check the type first (one more request): a folder is refused instead of
- *   being downloaded as a zip archive, replaced by a file or deleted as a file.
+ *   being downloaded as a zip archive, replaced by a file or deleted as a file. delete() of a file then passes its
+ *   md5, with the md5 check when the Disk reports a checksum (without one the file is deleted unchecked).
  *
  * Listings are lazy and paged by offset, like the API: deleting or adding items while iterating a folder of more
  * than one page (100 items) skips or repeats items. Collect the listing first when you change the folder:
@@ -211,7 +212,9 @@ final readonly class YandexDiskAdapter implements FilesystemAdapter, ChecksumPro
     }
 
     /**
-     * Deletes a file for good, or moves it to the Trash with $trash. A missing file is not an error.
+     * Deletes a file for good, or moves it to the Trash with $trash. A missing file is not an error. The type is
+     * checked first; the delete then carries the md5 of that file when the Disk reports a checksum, so a file put there
+     * meanwhile survives. Without a reported checksum the file is deleted without this check.
      *
      * @throws UnableToDeleteFile
      */
@@ -224,7 +227,8 @@ final readonly class YandexDiskAdapter implements FilesystemAdapter, ChecksumPro
                 throw UnableToDeleteFile::atLocation($path, 'It is a folder: use deleteDirectory().');
             }
 
-            // The checksum makes the Disk delete only the file checked above, not one put there meanwhile.
+            // The checksum makes the Disk delete only the file checked above, not one put there meanwhile; when the Disk
+            // reports no md5 (null), the file is deleted without the check.
             $this->resources->delete($location, !$this->trash, $file->md5);
         } catch (NotFound) {
         } catch (YandexDiskFailed|InvalidValue $e) {
@@ -492,7 +496,7 @@ final readonly class YandexDiskAdapter implements FilesystemAdapter, ChecksumPro
         $from = $this->location($source);
         $to = $this->location($destination);
         if ($this->resources->get($from)->isFolder()) {
-            throw $refuse('The source is a folder.');
+            throw $refuse('the source is a folder.');
         }
 
         if ($from->equals($to)) {
@@ -502,7 +506,7 @@ final readonly class YandexDiskAdapter implements FilesystemAdapter, ChecksumPro
         try {
             // With overwrite the Disk would replace the folder and everything in it by the file.
             if ($this->resources->get($to)->isFolder()) {
-                throw $refuse('The destination is a folder.');
+                throw $refuse('the destination is a folder.');
             }
         } catch (NotFound) {
         }

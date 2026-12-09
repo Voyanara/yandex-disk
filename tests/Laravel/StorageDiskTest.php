@@ -32,7 +32,8 @@ final class StorageDiskTest extends PackageTestCase
 
     public function test_the_yandex_disk_is_added_to_the_filesystems(): void
     {
-        self::assertSame(['driver' => 'yandex-disk'], $this->config()->get('filesystems.disks.yandex'));
+        // Laravel joins the prefixes of scoped disks with directory_separator ?? DIRECTORY_SEPARATOR (a backslash on Windows).
+        self::assertSame(['driver' => 'yandex-disk', 'directory_separator' => '/'], $this->config()->get('filesystems.disks.yandex'));
     }
 
     /**
@@ -289,6 +290,24 @@ final class StorageDiskTest extends PackageTestCase
 
         self::assertStringContainsString('path=' . rawurlencode('app:/tenants/1/a.txt'), $http->sent[0]['request']->getUri()->getQuery());
         self::assertSame('app:/tenants/1/a.txt', $tenant->path('a.txt'));
+    }
+
+    /**
+     * @param Application $app
+     */
+    protected function defineScopedDiskOverAPrefixedDisk($app): void
+    {
+        $app->make(Repository::class)->set('filesystems.disks.tenant', ['driver' => 'scoped', 'disk' => 'yandex', 'prefix' => '1']);
+    }
+
+    #[DefineEnvironment('defineScopedDiskOverAPrefixedDisk')]
+    public function test_a_scoped_disk_over_a_prefixed_disk_nests_with_forward_slashes(): void
+    {
+        $this->config()->set('yandex-disk.token', self::TOKEN);
+        $this->config()->set('filesystems.disks.yandex.prefix', 'tenants');
+        $this->fakeHttp();
+
+        self::assertSame('app:/tenants/1/a.txt', Storage::disk('tenant')->path('a.txt'));
     }
 
     public function test_a_prefix_is_added_to_the_root_of_the_disk(): void

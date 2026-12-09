@@ -40,6 +40,11 @@ abstract class DiskContract extends TestCase
 
     protected function tearDown(): void
     {
+        // A test skipped in setUp (no token for the real Disk) has no folder and maybe no client.
+        if (!isset($this->root)) {
+            return;
+        }
+
         if ($this->resources()->exists($this->root)) {
             $this->resources()->delete($this->root, permanently: true);
         }

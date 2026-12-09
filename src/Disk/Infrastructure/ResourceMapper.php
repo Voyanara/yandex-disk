@@ -13,7 +13,7 @@ use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\JsonFields;
 
 /**
- * Object Resource of the API (docs-official/spec/90-objects.md) to {@see DiskResource}.
+ * Object Resource of the API (https://yandex.ru/dev/disk-api/doc/ru/reference/response-objects) to {@see DiskResource}.
  *
  * Required: path, type, name, created, modified (Swagger "required"). An unusual value of an optional field reads
  * as null instead of breaking the answer.
