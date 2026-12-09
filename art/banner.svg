@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="voyanara/yandex-disk: Yandex Disk for PHP 8.4+">
+  <defs>
+    <linearGradient id="v2bBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7f9ff"/>
+      <stop offset="1" stop-color="#e6ebff"/>
+    </linearGradient>
+    <linearGradient id="v2bAccent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3b5bfd"/>
+      <stop offset="1" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <filter id="v2bShadow" x="-10%" y="-10%" width="120%" height="140%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#2b3a8f" flood-opacity="0.2"/>
+    </filter>
+  </defs>
+  <rect width="1280" height="640" fill="url(#v2bBg)"/>
+
+  <g font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" text-anchor="middle">
+    <text x="640" y="96" font-size="18" font-weight="700" fill="#3b5bfd" letter-spacing="3">VOYANARA / YANDEX-DISK</text>
+    <text x="640" y="170" font-size="64" font-weight="800" letter-spacing="-1.5"><tspan fill="#121a3a">Yandex Disk </tspan><tspan fill="url(#v2bAccent)">for PHP 8.4+</tspan></text>
+    <text x="640" y="214" font-size="22" fill="#4b557a">SDK · Laravel Storage disk · Flysystem v3 adapter · 25/25 API methods</text>
+  </g>
+
+  <g transform="translate(160 256)" filter="url(#v2bShadow)">
+    <rect width="960" height="330" rx="20" fill="#121a3a"/>
+    <rect width="960" height="52" rx="20" fill="#1a2350"/>
+    <rect y="32" width="960" height="20" fill="#1a2350"/>
+    <circle cx="30" cy="26" r="7" fill="#ff5f57"/>
+    <circle cx="54" cy="26" r="7" fill="#febc2e"/>
+    <circle cx="78" cy="26" r="7" fill="#28c840"/>
+    <g font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="600">
+      <rect x="120" y="10" width="110" height="34" rx="8" fill="#121a3a"/>
+      <text x="175" y="33" text-anchor="middle" fill="#ffffff">Laravel</text>
+      <text x="290" y="33" text-anchor="middle" fill="#8a93c4">Flysystem</text>
+      <text x="390" y="33" text-anchor="middle" fill="#8a93c4">SDK</text>
+    </g>
+    <g font-family="Consolas, Menlo, 'Courier New', monospace" font-size="21">
+      <text x="40" y="104" fill="#6f7ab3">// config: YANDEX_DISK_TOKEN in .env, nothing else</text>
+      <text x="40" y="146"><tspan fill="#c792ea">Storage</tspan><tspan fill="#e6e9ff">::</tspan><tspan fill="#82aaff">disk</tspan><tspan fill="#e6e9ff">(</tspan><tspan fill="#c3e88d">'yandex'</tspan><tspan fill="#e6e9ff">)-&gt;</tspan><tspan fill="#82aaff">writeStream</tspan><tspan fill="#e6e9ff">(</tspan><tspan fill="#c3e88d">'backups/db.sql.gz'</tspan><tspan fill="#e6e9ff">, </tspan><tspan fill="#82aaff">fopen</tspan><tspan fill="#e6e9ff">($dump, </tspan><tspan fill="#c3e88d">'rb'</tspan><tspan fill="#e6e9ff">));</tspan></text>
+      <text x="40" y="188"><tspan fill="#c792ea">Storage</tspan><tspan fill="#e6e9ff">::</tspan><tspan fill="#82aaff">disk</tspan><tspan fill="#e6e9ff">(</tspan><tspan fill="#c3e88d">'yandex'</tspan><tspan fill="#e6e9ff">)-&gt;</tspan><tspan fill="#82aaff">files</tspan><tspan fill="#e6e9ff">(</tspan><tspan fill="#c3e88d">'backups'</tspan><tspan fill="#e6e9ff">);</tspan></text>
+      <text x="40" y="240" fill="#6f7ab3">$ php artisan yandex-disk:status</text>
+      <text x="40" y="276"><tspan fill="#a6accd">Token ..................... </tspan><tspan fill="#28c840">valid (the Disk answered)</tspan></text>
+      <text x="40" y="308"><tspan fill="#a6accd">Mode ...................... </tspan><tspan fill="#e6e9ff">application folder (app:/)</tspan></text>
+    </g>
+  </g>
+</svg>

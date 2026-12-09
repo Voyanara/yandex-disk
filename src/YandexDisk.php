@@ -101,6 +101,9 @@ final readonly class YandexDisk
             throw new InvalidValue('Invalid operation timeout: expected a finite number of seconds, 0 or more.');
         }
 
+        // Checked before any discovery: a malformed token is reported as such even without an HTTP client installed.
+        $token = self::token($token);
+
         return new self(
             $client ?? DefaultHttpClient::create(),
             $retry ?? new ExponentialBackoff(),
@@ -108,7 +111,7 @@ final readonly class YandexDisk
             new SystemSleeper(),
             new SystemClock(),
             $operationTimeout,
-            self::token($token),
+            $token,
         );
     }
 

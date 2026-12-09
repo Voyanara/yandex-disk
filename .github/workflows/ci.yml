@@ -63,6 +63,8 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           coverage: none
+          # Assertions run in tests (production php.ini compiles them out).
+          ini-values: zend.assertions=1
 
       - name: Pin Laravel version
         run: composer require --dev "orchestra/testbench:${{ matrix.testbench }}" --no-update --no-interaction
@@ -84,6 +86,7 @@ jobs:
         with:
           php-version: '8.4'
           coverage: none
+          ini-values: zend.assertions=1
 
       # The SDK core must install and work without Flysystem, Laravel and Guzzle.
       - name: Drop optional packages
@@ -104,6 +107,8 @@ jobs:
         with:
           php-version: '8.4'
           coverage: pcov
+          # Without it every assert() line of the domain counts as not run.
+          ini-values: zend.assertions=1
 
       - uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda # 4.0.0
 

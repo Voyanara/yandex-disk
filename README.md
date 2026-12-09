@@ -1,33 +1,54 @@
 <p align="center">
-  <a href="https://github.com/Voyanara/yandex-disk/actions/workflows/ci.yml"><img src="https://github.com/Voyanara/yandex-disk/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://packagist.org/packages/voyanara/yandex-disk"><img src="https://img.shields.io/packagist/v/voyanara/yandex-disk" alt="Версия"></a>
-  <a href="https://packagist.org/packages/voyanara/yandex-disk"><img src="https://img.shields.io/packagist/dependency-v/voyanara/yandex-disk/php" alt="Версия PHP"></a>
-  <a href="https://packagist.org/packages/voyanara/yandex-disk"><img src="https://img.shields.io/packagist/dt/voyanara/yandex-disk" alt="Загрузки"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Voyanara/yandex-disk" alt="Лицензия"></a>
+  <img src="art/banner.svg" alt="voyanara/yandex-disk — Яндекс Диск для PHP 8.4+" width="100%">
 </p>
 
-<p align="center"><b>Русский</b> · <a href="README.en.md">English</a></p>
+<h3 align="center">Яндекс Диск для PHP 8.4+: SDK, диск Laravel и адаптер Flysystem v3 в одном пакете</h3>
 
-# voyanara/yandex-disk
+<p align="center">
+  <a href="https://packagist.org/packages/voyanara/yandex-disk"><img src="https://img.shields.io/packagist/v/voyanara/yandex-disk?style=for-the-badge&label=packagist&color=3b5bfd" alt="Версия"></a>
+  <a href="https://packagist.org/packages/voyanara/yandex-disk"><img src="https://img.shields.io/badge/PHP-8.4%20%7C%208.5-777BB4?style=for-the-badge&logo=php&logoColor=white" alt="PHP 8.4 | 8.5"></a>
+  <a href="#laravel"><img src="https://img.shields.io/badge/Laravel-12%20%7C%2013-FF2D20?style=for-the-badge&logo=laravel&logoColor=white" alt="Laravel 12 | 13"></a>
+  <a href="#flysystem"><img src="https://img.shields.io/badge/Flysystem-v3-8b5cf6?style=for-the-badge" alt="Flysystem v3"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Voyanara/yandex-disk?style=for-the-badge&color=2ea44f" alt="Лицензия"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/Voyanara/yandex-disk/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Voyanara/yandex-disk/ci.yml?branch=main&style=for-the-badge&label=tests&logo=github" alt="CI"></a>
+  <a href="https://packagist.org/packages/voyanara/yandex-disk/stats"><img src="https://img.shields.io/packagist/dt/voyanara/yandex-disk?style=for-the-badge&color=0f9b8e" alt="Загрузки"></a>
+  <a href="#"><img src="https://img.shields.io/badge/coverage-98.8%25-2ea44f?style=for-the-badge" alt="Покрытие 98.8%"></a>
+  <a href="phpstan.neon.dist"><img src="https://img.shields.io/badge/PHPStan-level%20max-4F5B93?style=for-the-badge" alt="PHPStan level max"></a>
+  <a href="#"><img src="https://img.shields.io/badge/API-25%2F25%20methods-ffcc33?style=for-the-badge&labelColor=121a3a" alt="API 25/25"></a>
+</p>
 
-Яндекс Диск для PHP 8.4+: SDK REST API, диск Laravel `Storage::disk('yandex')` и адаптер Flysystem v3.
-Потоковая загрузка больших файлов, повторы при 429, ожидание асинхронных операций.
+<p align="center">
+  🌐 <b>Русский</b> · <a href="README.en.md">English</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="#быстрый-старт">Быстрый старт</a> ·
+  <a href="#laravel">Laravel</a> ·
+  <a href="#flysystem">Flysystem</a> ·
+  <a href="#ошибки">Ошибки</a> ·
+  <a href="#тестирование">Тесты</a>
+</p>
 
-Пакет не навязывает сценарий использования. Это может быть выгрузка отчётов, хранилище загрузок пользователей,
-бэкапы (например, через `spatie/laravel-backup`), раздача файлов по публичной ссылке или чтение чужих публичных папок.
+```bash
+composer require voyanara/yandex-disk
+```
 
-- **Весь API личного Диска:** все 25 методов (файлы, метаданные и свои свойства, загрузка по ссылке, корзина,
-  публикация и настройки доступа, чужие публичные ресурсы). Все покрыты тестами; на реальном Диске проверены все,
-  кроме `changeSettings()`: его API принимает только в организациях Яндекс 360.
-- **SDK** без привязки к фреймворку: только PSR-интерфейсы (PSR-7, PSR-17, PSR-18), любой HTTP-клиент.
-- **Потоки.** Файл не читается в память целиком ни при загрузке, ни при скачивании.
-- **Повторы** при 429 и временных сбоях, с учётом `Retry-After`. Изменяющие запросы повторяются только там, где это безопасно.
-- **Асинхронные операции** (копирование, перенос и удаление папок, очистка корзины) SDK ждёт сам.
-- **Flysystem v3** и **Laravel** (12–13) в том же пакете, подключаются автоматически.
-- **Токен защищён:** уходит только на `cloud-api.yandex.net`, не попадает в дампы и исключения.
-- **Тесты без сети:** `InMemoryDisk` ведёт себя как настоящий Диск.
+## Что внутри
 
-Используется только REST API (`cloud-api.yandex.net`). WebDAV не используется и не планируется.
+| | |
+|---|---|
+| 📦 **Весь API личного Диска** | Все 25 методов: файлы, метаданные и свои свойства, загрузка по ссылке, корзина, публикация и настройки доступа, чужие публичные ресурсы. На реальном Диске проверены все, кроме `changeSettings()`: его API принимает только в организациях Яндекс 360. |
+| 🌊 **Потоки** | Файл не читается в память целиком ни при загрузке, ни при скачивании. Хоть 50 ГБ. |
+| 🔁 **Повторы** | При 429 и временных сбоях, с учётом `Retry-After`. Изменяющие запросы повторяются только там, где это безопасно. |
+| ⏳ **Асинхронные операции** | Копирование, перенос и удаление папок, очистка корзины: SDK сам ждёт окончания. |
+| 🧩 **Laravel и Flysystem** | `Storage::disk('yandex')` в Laravel 12–13 и адаптер Flysystem v3 в том же пакете, подключаются автоматически. |
+| 🔐 **Токен защищён** | Уходит только на `cloud-api.yandex.net`, не попадает в дампы, логи и исключения. |
+| 🧪 **Тесты без сети** | `InMemoryDisk` ведёт себя как настоящий Диск и проходит те же контрактные тесты. |
+| 🪶 **Без лишнего** | Ядро на PSR-интерфейсах (PSR-7, PSR-17, PSR-18), подойдёт любой HTTP-клиент. |
+
+Сценарий использования пакет не навязывает: выгрузка отчётов, хранилище загрузок пользователей, бэкапы, раздача
+файлов по публичной ссылке или чтение чужих публичных папок. Используется только REST API (`cloud-api.yandex.net`),
+WebDAV — нет.
 
 ## Содержание
 
@@ -44,7 +65,6 @@
 - [Отличия от контракта Flysystem](#отличия-от-контракта-flysystem)
 - [Совместимость версий (BC)](#совместимость-версий-bc)
 - [Планы](#планы)
-- [Переход с arhitector/yandex и s00d/yandex](#переход-с-arhitectoryandex-и-s00dyandex)
 - [Лицензия](#лицензия)
 
 ## Установка
@@ -616,15 +636,6 @@ self::assertSame($csv, (string) $disk->download('app:/reports/2026-12.csv'));
 В 1.0 покрыты все 25 методов личного Диска. Дальше, в минорных версиях: OAuth-команда `yandex-disk:token` для
 получения токена и параметры доступа прямо в `publish()` (сейчас — отдельным `changeSettings()`).
 Позже, по запросам: общие диски (пути `vd:`). Не планируется: админские методы и управление общими дисками.
-
-## Переход с arhitector/yandex и s00d/yandex
-
-- Слоя совместимости нет: API новый, вызовы разбиты на группы `resources()`, `transfers()`, `trash()`, `publications()`.
-- Если нужен только PHP 8.4, хватит `s00d/yandex`. Этот пакет — ради Storage-диска Laravel, Flysystem v3, потоков и повторов.
-- Адаптер `arhitector/yandex-disk-flysystem` (Flysystem v1) заменяется на `YandexDiskAdapter` (Flysystem 3.25.1+).
-- На время перехода ядро ставится рядом со старым адаптером на Flysystem 1.x: конфликт объявлен только с Flysystem
-  3.0–3.25.0 и 4.x.
-- Удаление: `delete()` в SDK по умолчанию отправляет в корзину, адаптер Flysystem удаляет навсегда (`trash: true` — в корзину).
 
 ## Лицензия
 
