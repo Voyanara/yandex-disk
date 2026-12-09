@@ -8,7 +8,9 @@ use Nyholm\Psr7\Request;
 use Nyholm\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Voyanara\YandexDisk\Disk\Domain\UploadStatus;
 use Voyanara\YandexDisk\Shared\Application\Exception\ApiError;
+use Voyanara\YandexDisk\Shared\Application\Exception\OperationTimedOut;
 use Voyanara\YandexDisk\Shared\Application\Exception\TransportFailed;
 use Voyanara\YandexDisk\Shared\Application\Exception\Unauthorized;
 use Voyanara\YandexDisk\Shared\Application\Exception\UnexpectedResponse;
@@ -199,6 +201,89 @@ final class YandexDiskTest extends TestCase
         self::assertNull($info->maxFileSize);
         self::assertNull($info->isPaid);
         self::assertSame(['downloads' => 'disk:/D/'], $info->systemFolders);
+    }
+
+    public function test_works_with_files_through_resources(): void
+    {
+        $http = new FakeHttpClient(
+            new Response(200, [], '{"path":"disk:/a.txt","type":"file","name":"a.txt","created":"2026-12-08T22:48:12+00:00","modified":"2026-12-08T22:48:12+00:00","size":18}'),
+            new Response(204),
+        );
+        $disk = YandexDisk::create(self::TOKEN, $http, new NoRetry());
+
+        self::assertSame(18, $disk->resources()->get('/a.txt')->size);
+        $disk->resources()->delete('/a.txt');
+
+        self::assertSame('DELETE', $http->lastRequest()->getMethod());
+        self::assertSame('OAuth ' . self::TOKEN, $http->lastRequest()->getHeaderLine('Authorization'));
+    }
+
+    public function test_uploads_and_downloads_through_transfers(): void
+    {
+        $http = new FakeHttpClient(
+            new Response(200, [], '{"href":"https://uploader1.disk.yandex.net/upload-target/x","method":"PUT"}'),
+            new Response(201),
+            new Response(200, [], '{"href":"https://downloader.disk.yandex.ru/disk/x","method":"GET"}'),
+            new Response(200, [], 'hello'),
+        );
+        $transfers = YandexDisk::create(self::TOKEN, $http, new NoRetry())->transfers();
+        $file = fopen('php://temp', 'w+b');
+        self::assertIsResource($file);
+        fwrite($file, 'hello');
+        rewind($file);
+
+        self::assertSame(UploadStatus::Stored, $transfers->upload('/a.txt', $file));
+        self::assertSame('hello', (string) $transfers->download('/a.txt'));
+        self::assertFalse($http->sent[1]['request']->hasHeader('Authorization'));
+        self::assertFalse($http->sent[3]['request']->hasHeader('Authorization'));
+    }
+
+    public function test_reads_an_operation_status(): void
+    {
+        $http = new FakeHttpClient(new Response(200, [], '{"status":"failed"}'));
+
+        $status = YandexDisk::create(self::TOKEN, $http, new NoRetry())->operations()->status('https://cloud-api.yandex.net/v1/disk/operations/1');
+
+        self::assertSame('failed', $status->value);
+    }
+
+    public function test_an_operation_timeout_of_zero_looks_once(): void
+    {
+        $http = new FakeHttpClient(new Response(200, [], '{"status":"in-progress"}'));
+
+        $this->expectException(OperationTimedOut::class);
+
+        YandexDisk::create(self::TOKEN, $http, new NoRetry(), operationTimeout: 0.0)->operations()->wait('https://cloud-api.yandex.net/v1/disk/operations/1');
+    }
+
+    /**
+     * @return iterable<string, array{float}>
+     */
+    public static function bad_timeouts(): iterable
+    {
+        yield 'negative' => [-1.0];
+        yield 'infinite' => [\INF];
+        yield 'not a number' => [\NAN];
+    }
+
+    #[DataProvider('bad_timeouts')]
+    public function test_refuses_a_bad_operation_timeout(float $timeout): void
+    {
+        $this->expectException(InvalidValue::class);
+
+        YandexDisk::create(self::TOKEN, new FakeHttpClient(), new NoRetry(), operationTimeout: $timeout);
+    }
+
+    public function test_another_token_keeps_the_operation_timeout(): void
+    {
+        $http = new FakeHttpClient(new Response(200, [], '{"status":"in-progress"}'));
+
+        $this->expectException(OperationTimedOut::class);
+
+        YandexDisk::create(self::TOKEN, $http, new NoRetry(), operationTimeout: 0.0)
+            ->withToken('y0_another_token_value_0123456789')
+            ->operations()
+            ->wait('https://cloud-api.yandex.net/v1/disk/operations/1');
     }
 
     private function fixture(): string

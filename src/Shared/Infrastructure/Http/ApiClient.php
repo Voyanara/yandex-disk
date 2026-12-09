@@ -29,7 +29,9 @@ use Voyanara\YandexDisk\Shared\Domain\YandexHosts;
 final readonly class ApiClient
 {
     private const string BASE_URL = 'https://' . YandexHosts::API_HOST;
-    private const string USER_AGENT = 'voyanara-yandex-disk/0 (+https://github.com/Voyanara/yandex-disk)';
+    public const string USER_AGENT = 'voyanara-yandex-disk/0 (+https://github.com/Voyanara/yandex-disk)';
+    /** The methods the SDK uses; requests carry no body (PATCH with a JSON body comes with custom_properties in 0.2). */
+    private const array METHODS = ['GET', 'PUT', 'POST', 'DELETE'];
 
     public function __construct(
         private ClientInterface $http,
@@ -50,28 +52,64 @@ final readonly class ApiClient
     {
         $operation = 'GET ' . $path;
 
-        return $this->decode($this->send('GET', $path, $query, $operation, changing: false), $operation);
+        return $this->send('GET', $path, $query)->data ?? throw UnexpectedResponse::invalidJson($operation);
     }
 
     /**
-     * @param array<string, string|int|bool|null> $query
+     * GET of a link the API returned (the status of an operation), exactly as given. The token goes with it only
+     * when the link passes {@see YandexHosts::isApiUrl()}; anything else is refused without a request.
      *
-     * @return string the body of a 2xx answer
+     * @param string $operation "METHOD /path" for messages
+     *
+     * @return array<array-key, mixed>
      *
      * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse
      */
-    private function send(string $method, string $path, #[\SensitiveParameter] array $query, string $operation, bool $changing): string
+    public function getJsonFrom(#[\SensitiveParameter] string $url, string $operation): array
     {
+        if (!YandexHosts::isApiUrl($url)) {
+            throw UnexpectedResponse::foreignLink($operation);
+        }
+
+        return $this->exchange('GET', $url, $operation)->data ?? throw UnexpectedResponse::invalidJson($operation);
+    }
+
+    /**
+     * Any request to the API. The body of 204 is ignored; an empty body gives null data.
+     *
+     * After a 5xx or a failure of the HTTP client a changing request (anything but GET) is reported as
+     * possibly applied: PSR-18 says RequestExceptionInterface means "not sent", but Guzzle throws it for a reset
+     * connection too, so the SDK never relies on it.
+     *
+     * @param array<string, string|int|bool|null> $query null values are left out
+     *
+     * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse
+     */
+    public function send(string $method, string $path, #[\SensitiveParameter] array $query = []): ApiAnswer
+    {
+        if (!\in_array($method, self::METHODS, true)) {
+            throw new LogicException(\sprintf('"%s" is not a method of the REST API.', $method));
+        }
+
         if (preg_match('#\A/v1(?:/[A-Za-z0-9_-]+)*/?\z#', $path) !== 1) {
             throw new LogicException(\sprintf('"%s" is not a plain path of the REST API.', $path));
         }
 
+        return $this->exchange($method, self::BASE_URL . $path . $this->query($query), $method . ' ' . $path);
+    }
+
+    /**
+     * @throws ApiRequestFailed|TransportFailed|UnexpectedResponse
+     */
+    private function exchange(string $method, #[\SensitiveParameter] string $url, string $operation): ApiAnswer
+    {
+        $changing = $method !== 'GET';
         $request = $this->requests
-            ->createRequest($method, self::BASE_URL . $path . $this->query($query))
+            ->createRequest($method, $url)
             ->withHeader('Accept', 'application/json')
             ->withHeader('User-Agent', self::USER_AGENT);
 
-        if ($this->token instanceof \Voyanara\YandexDisk\Shared\Domain\AccessToken) {
+        if ($this->token instanceof AccessToken) {
             $request = $request->withHeader('Authorization', 'OAuth ' . $this->token->reveal());
         }
 
@@ -86,12 +124,14 @@ final readonly class ApiClient
                 throw UnexpectedResponse::unexpectedStatus($operation, $status);
             }
 
-            return (string) $response->getBody();
+            $body = $status === 204 ? '' : (string) $response->getBody();
         } catch (ApiRequestFailed|UnexpectedResponse $e) {
             throw $e;
         } catch (Throwable $e) {
             throw TransportFailed::duringApiCall($e, $operation, $changing);
         }
+
+        return new ApiAnswer($status, $body === '' ? null : $this->decode($body, $operation));
     }
 
     /**

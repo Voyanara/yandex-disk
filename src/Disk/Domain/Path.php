@@ -62,6 +62,58 @@ final readonly class Path
     }
 
     /**
+     * The folder that holds this path; null for a root.
+     */
+    public function parent(): ?self
+    {
+        if ($this->isRoot()) {
+            return null;
+        }
+
+        $cut = (int) strrpos($this->value, '/');
+        $colon = (int) strpos($this->value, ':');
+
+        return new self($cut === $colon + 1 ? substr($this->value, 0, $cut + 1) : substr($this->value, 0, $cut));
+    }
+
+    /**
+     * The path without its scheme: "disk:/a/b" gives "/a/b", a root gives "/".
+     */
+    public function relative(): string
+    {
+        return substr($this->value, (int) strpos($this->value, ':') + 1);
+    }
+
+    /**
+     * The last name of the path; "" for a root.
+     */
+    public function name(): string
+    {
+        return substr($this->value, (int) strrpos($this->value, '/') + 1);
+    }
+
+    /**
+     * A path below this one: "/a" and "b/c.txt" give "disk:/a/b/c.txt". The result follows the same rules, so
+     * "..", empty names and control characters are refused.
+     *
+     * @throws InvalidValue
+     */
+    public function child(string $relative): self
+    {
+        $relative = trim($relative, '/');
+
+        return $relative === '' ? $this : self::fromString(rtrim($this->value, '/') . '/' . $relative);
+    }
+
+    /**
+     * Whether this path lies strictly below $folder (a folder is not inside itself).
+     */
+    public function isInside(self $folder): bool
+    {
+        return str_starts_with($this->value, rtrim($folder->value, '/') . '/') && !$this->equals($folder);
+    }
+
+    /**
      * @return array{value: string}
      */
     public function __serialize(): array

@@ -46,10 +46,12 @@ final readonly class ErrorMapper
      * @param string $operation      "METHOD /path" of the request, without the query
      * @param bool   $outcomeUnknown whether the request changes data and was sent; the outcome is reported as unknown
      *                               only for 500, 502, 503 and 504
+     * @param bool   $fromTransferHost   the answer came from an uploader or downloader: 401 there is about the link,
+     *                                   not the token, so it is not reported as Unauthorized
      *
      * @throws LogicException for a status below 400
      */
-    public function toException(ResponseInterface $response, string $operation, bool $outcomeUnknown = false): ApiRequestFailed
+    public function toException(ResponseInterface $response, string $operation, bool $outcomeUnknown = false, bool $fromTransferHost = false): ApiRequestFailed
     {
         $status = $response->getStatusCode();
         if ($status < 400) {
@@ -69,7 +71,7 @@ final readonly class ErrorMapper
         ];
 
         return match (true) {
-            $status === 401 => new Unauthorized(...$common),
+            $status === 401 && !$fromTransferHost => new Unauthorized(...$common),
             $status === 404 => new NotFound(...$common),
             $status === 409 => new Conflict(...$common),
             $status === 429 => new RateLimitExceeded(...$common),

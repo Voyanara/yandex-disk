@@ -29,6 +29,28 @@ final class UnexpectedResponse extends YandexDiskFailed
         return new self(\sprintf('Yandex Disk API: unexpected HTTP %d for %s.', $status, MessageText::clean($operation, 100)));
     }
 
+    /**
+     * The answer points to an address the SDK will not send the token to.
+     */
+    public static function foreignLink(string $operation): self
+    {
+        return new self(\sprintf(
+            'Yandex Disk API: the answer to %s links outside https://cloud-api.yandex.net/v1/; the SDK refused to follow it.',
+            MessageText::clean($operation, 100),
+        ));
+    }
+
+    /**
+     * An upload or download link (or a redirect) points outside the Yandex upload, download and storage hosts.
+     */
+    public static function foreignTransferLink(string $operation): self
+    {
+        return new self(\sprintf(
+            'Yandex Disk API: %s points outside the Yandex Disk upload and download hosts; the SDK refused to follow it.',
+            MessageText::clean($operation, 100),
+        ));
+    }
+
     public static function unknownValue(string $operation, string $field, string $value): self
     {
         return new self(\sprintf(

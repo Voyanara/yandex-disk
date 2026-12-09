@@ -7,6 +7,7 @@ namespace Voyanara\YandexDisk\Tests\Integration\Shared\Infrastructure\Http;
 use DateTimeImmutable;
 use LogicException;
 use Nyholm\Psr7\Factory\Psr17Factory;
+use Nyholm\Psr7\Request;
 use Nyholm\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -19,6 +20,8 @@ use Voyanara\YandexDisk\Shared\Infrastructure\Http\ApiClient;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\ErrorMapper;
 use Voyanara\YandexDisk\Tests\Support\AssertsNoSecretLeak;
 use Voyanara\YandexDisk\Tests\Support\FakeHttpClient;
+use Voyanara\YandexDisk\Tests\Support\FakeNetworkException;
+use Voyanara\YandexDisk\Tests\Support\FakeRequestException;
 use Voyanara\YandexDisk\Tests\Support\FrozenClock;
 
 final class ApiClientTest extends TestCase
@@ -153,6 +156,142 @@ final class ApiClientTest extends TestCase
         $this->client($http)->getJson('/v1/disk');
 
         self::assertStringStartsWith('voyanara-yandex-disk/', $http->lastRequest()->getHeaderLine('User-Agent'));
+    }
+
+    public function test_a_changing_request_returns_the_status_and_the_link(): void
+    {
+        // Polygon 08.12.2026, 18-copy-folder.json: 202 with a Link to the operation.
+        $http = new FakeHttpClient(new Response(202, [], '{"method":"GET","href":"https://cloud-api.yandex.net/v1/disk/operations/b3d1","templated":false}'));
+
+        $answer = $this->client($http)->send('POST', '/v1/disk/resources/copy', ['from' => 'disk:/a', 'path' => 'disk:/b']);
+
+        self::assertSame(202, $answer->status);
+        self::assertSame('https://cloud-api.yandex.net/v1/disk/operations/b3d1', $answer->data['href'] ?? null);
+        self::assertSame('POST', $http->lastRequest()->getMethod());
+        self::assertSame('OAuth y0_test_token', $http->lastRequest()->getHeaderLine('Authorization'));
+    }
+
+    public function test_no_content_has_no_data(): void
+    {
+        // DELETE of a file answers 204 without a body (spec/10-files.md, trap 2), even if Swagger names a model.
+        $answer = $this->client(new FakeHttpClient(new Response(204, [], 'ignored')))->send('DELETE', '/v1/disk/resources', ['path' => 'disk:/a']);
+
+        self::assertSame(204, $answer->status);
+        self::assertNull($answer->data);
+    }
+
+    public function test_an_empty_success_body_has_no_data(): void
+    {
+        $answer = $this->client(new FakeHttpClient(new Response(201, [], '')))->send('PUT', '/v1/disk/resources', ['path' => 'disk:/a']);
+
+        self::assertSame(201, $answer->status);
+        self::assertNull($answer->data);
+    }
+
+    public function test_a_broken_success_body_of_a_changing_request_is_unexpected(): void
+    {
+        $this->expectException(UnexpectedResponse::class);
+
+        $this->client(new FakeHttpClient(new Response(201, [], '<html>')))->send('PUT', '/v1/disk/resources', ['path' => 'disk:/a']);
+    }
+
+    /**
+     * @return iterable<string, array{\Throwable}>
+     */
+    public static function failures_of_a_sent_request(): iterable
+    {
+        yield 'network' => [new FakeNetworkException(new Request('DELETE', 'https://cloud-api.yandex.net/v1/disk/resources'), 'Connection reset')];
+        // Guzzle reports a reset connection as RequestException, so "not sent" cannot be trusted.
+        yield 'request exception' => [new FakeRequestException(new Request('DELETE', 'https://cloud-api.yandex.net/v1/disk/resources'), 'cURL error 56: Recv failure')];
+        yield 'anything else' => [new \RuntimeException('Idle timeout')];
+    }
+
+    #[DataProvider('failures_of_a_sent_request')]
+    public function test_a_failed_changing_request_may_have_been_applied(\Throwable $failure): void
+    {
+        try {
+            $this->client(new FakeHttpClient($failure))->send('DELETE', '/v1/disk/resources', ['path' => 'disk:/a']);
+            self::fail('Expected TransportFailed');
+        } catch (TransportFailed $e) {
+            self::assertTrue($e->isOutcomeUnknown());
+        }
+    }
+
+    public function test_a_failed_reading_request_has_a_known_outcome(): void
+    {
+        try {
+            $this->client(new FakeHttpClient(new FakeNetworkException(new Request('GET', 'https://cloud-api.yandex.net/v1/disk'), 'Connection reset')))->getJson('/v1/disk');
+            self::fail('Expected TransportFailed');
+        } catch (TransportFailed $e) {
+            self::assertFalse($e->isOutcomeUnknown());
+        }
+    }
+
+    public function test_a_server_failure_of_a_changing_request_may_have_been_applied(): void
+    {
+        try {
+            $this->client(new FakeHttpClient(new Response(503)))->send('POST', '/v1/disk/resources/move', ['from' => 'disk:/a', 'path' => 'disk:/b']);
+            self::fail('Expected ApiRequestFailed');
+        } catch (ApiRequestFailed $e) {
+            self::assertTrue($e->isOutcomeUnknown());
+            self::assertSame('POST /v1/disk/resources/move', $e->operation);
+        }
+    }
+
+    public function test_refuses_an_unknown_method(): void
+    {
+        $this->expectException(LogicException::class);
+
+        $this->client(new FakeHttpClient())->send('TRACE', '/v1/disk');
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function operation_links(): iterable
+    {
+        // Both forms answer on the Polygon (08.12.2026).
+        yield 'path form' => ['https://cloud-api.yandex.net/v1/disk/operations/b3d176bf'];
+        yield 'query form' => ['https://cloud-api.yandex.net/v1/disk/operations?id=b3d176bf'];
+    }
+
+    #[DataProvider('operation_links')]
+    public function test_follows_a_link_of_the_api_as_is(string $link): void
+    {
+        $http = new FakeHttpClient(new Response(200, [], '{"status":"success"}'));
+
+        $data = $this->client($http)->getJsonFrom($link, 'GET /v1/disk/operations');
+
+        self::assertSame(['status' => 'success'], $data);
+        self::assertSame($link, (string) $http->lastRequest()->getUri());
+        self::assertSame('OAuth y0_test_token', $http->lastRequest()->getHeaderLine('Authorization'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function foreign_links(): iterable
+    {
+        yield 'other host' => ['https://evil.example/v1/disk/operations/1'];
+        yield 'plain http' => ['http://cloud-api.yandex.net/v1/disk/operations/1'];
+        yield 'look-alike host' => ['https://cloud-api.yandex.net.evil.example/v1/disk/operations/1'];
+        yield 'userinfo' => ['https://x@cloud-api.yandex.net/v1/disk/operations/1'];
+        yield 'outside /v1/' => ['https://cloud-api.yandex.net/robots.txt'];
+        yield 'dot segments' => ['https://cloud-api.yandex.net/v1/../x'];
+    }
+
+    #[DataProvider('foreign_links')]
+    public function test_never_sends_the_token_to_a_foreign_link(string $link): void
+    {
+        $http = new FakeHttpClient();
+
+        try {
+            $this->client($http)->getJsonFrom($link, 'GET /v1/disk/operations');
+            self::fail('Expected UnexpectedResponse');
+        } catch (UnexpectedResponse $e) {
+            self::assertSame([], $http->sent);
+            self::assertStringNotContainsString('evil', $e->getMessage());
+        }
     }
 
     private function client(FakeHttpClient $http): ApiClient

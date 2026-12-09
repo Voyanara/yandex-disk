@@ -189,6 +189,66 @@ final class PathTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{string, string|null}>
+     */
+    public static function parents(): iterable
+    {
+        yield 'nested file' => ['/a/b/c.txt', 'disk:/a/b'];
+        yield 'top level' => ['/a', 'disk:/'];
+        yield 'app folder' => ['app:/x/y', 'app:/x'];
+        yield 'app top level' => ['app:/x', 'app:/'];
+        yield 'disk root' => ['/', null];
+        yield 'app root' => ['app:/', null];
+    }
+
+    #[DataProvider('parents')]
+    public function test_knows_its_parent(string $path, ?string $parent): void
+    {
+        self::assertSame($parent, Path::fromString($path)->parent()?->value);
+    }
+
+    public function test_knows_its_name(): void
+    {
+        self::assertSame('c.txt', Path::fromString('/a/b/c.txt')->name());
+        self::assertSame('Отчёт 2026', Path::fromString('app:/Отчёт 2026')->name());
+        self::assertSame('', Path::fromString('/')->name());
+    }
+
+    public function test_gives_the_path_without_the_scheme(): void
+    {
+        self::assertSame('/a/b.txt', Path::fromString('disk:/a/b.txt')->relative());
+        self::assertSame('/a', Path::fromString('app:/a')->relative());
+        self::assertSame('/', Path::fromString('/')->relative());
+    }
+
+    public function test_builds_a_child_path(): void
+    {
+        self::assertSame('disk:/a/b/c.txt', Path::fromString('/a')->child('b/c.txt')->value);
+        self::assertSame('app:/c.txt', Path::fromString('app:/')->child('/c.txt/')->value);
+        self::assertSame('disk:/a', Path::fromString('/a')->child('')->value);
+    }
+
+    public function test_a_child_path_follows_the_same_rules(): void
+    {
+        $this->expectException(InvalidValue::class);
+
+        Path::fromString('/a')->child('../etc');
+    }
+
+    public function test_tells_whether_it_lies_inside_another_path(): void
+    {
+        $root = Path::fromString('/backups');
+
+        self::assertTrue(Path::fromString('/backups/db.sql')->isInside($root));
+        self::assertTrue(Path::fromString('/backups/a/b')->isInside($root));
+        self::assertFalse(Path::fromString('/backups')->isInside($root));
+        self::assertFalse(Path::fromString('/backups-old/db.sql')->isInside($root));
+        self::assertFalse(Path::fromString('app:/backups/db.sql')->isInside($root));
+        self::assertTrue(Path::fromString('/a')->isInside(Path::fromString('/')));
+        self::assertFalse(Path::fromString('/')->isInside(Path::fromString('/')));
+    }
+
+    /**
      * "/aaa…/aaa…" made of 255-character names, without the scheme, exactly $length characters long.
      */
     private function pathOfLength(int $length): string

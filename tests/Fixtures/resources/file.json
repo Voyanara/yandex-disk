@@ -1,0 +1,17 @@
+{
+  "path": "disk:/probe/a.txt",
+  "type": "file",
+  "name": "a.txt",
+  "created": "2026-12-08T22:48:12+00:00",
+  "modified": "2026-12-08T22:48:12+00:00",
+  "size": 18,
+  "mime_type": "text/plain",
+  "md5": "808e601077b9f7a5663a516c637f6696",
+  "sha256": "74b5524c27938072bfda889b898857eed52ac8bf977bdc5a0b26f6a28f511c08",
+  "media_type": "document",
+  "resource_id": "112541589:ff3c77b7983d24b3ea58fd10ae8bc945d28b346aa78b805c36759ac032af0795",
+  "revision": 1796770093425372,
+  "antivirus_status": "clean",
+  "preview": "https://downloader.disk.yandex.ru/preview/7906516cdb9ceecf589d44a083132fee973ae63e988bb34bb68963384f530102/inf/9vdu0PWhIXuUWLiy7h92oPaPG0Y4Pu7xR5yXQNVVUZIMJQNRSo81B4BZ_K5nlbgzi0mNAXiAyJ-RPKrCisWwYg%3D%3D?uid=<masked>",
+  "file": "https://downloader.disk.yandex.ru/disk/0a9a501811cd9e356a10445c03b1f204b8a08c96f871b8b421971e274e0b7f50/6b18c17d/YIcIHPjXym0fx33AlpgsO_TkHW0foxBecEbh9CoD2oEoGNOzLkSgBX8ZloJ6B9jjCqkMkMd2Gu56IrtTJnxsUg%3D%3D?uid=<masked>"
+}

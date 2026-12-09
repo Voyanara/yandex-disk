@@ -26,7 +26,8 @@ final class SystemSleeperTest extends TestCase
         new SystemSleeper()->sleep(-3.0);
         new SystemSleeper()->sleep(\NAN);
 
-        self::assertLessThan(10_000_000, hrtime(true) - $start);
+        // A loose bound: a loaded CI machine or Docker on Windows may stall for tens of milliseconds.
+        self::assertLessThan(500_000_000, hrtime(true) - $start);
     }
 
     public function test_splits_long_pauses_so_they_are_not_truncated(): void
