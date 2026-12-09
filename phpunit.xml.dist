@@ -45,7 +45,8 @@
         <ini name="zend.exception_ignore_args" value="0"/>
     </php>
 
-    <source>
+    <!-- Deprecations count only when our code triggers them, not inside dependencies (PHP 8.5 + lowest deps). -->
+    <source ignoreIndirectDeprecations="true">
         <include>
             <directory>src</directory>
         </include>

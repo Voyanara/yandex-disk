@@ -89,7 +89,7 @@ composer require league/flysystem:^3.25.1
 |---|---|
 | PHP | 8.4, 8.5 |
 | Laravel | 12, 13 |
-| Flysystem | 3.25.1 и новее 3.x (1.x, 2.x и 4.x не поддерживаются) |
+| Flysystem | 3.x, начиная с 3.25.1 |
 
 ## Получение токена
 
