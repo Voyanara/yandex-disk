@@ -59,27 +59,20 @@ final class LiveDiskContractTest extends DiskContract
         self::assertGreaterThan(0, $file->size);
     }
 
-    public function test_reads_and_changes_access_settings_of_a_published_file(): void
+    /**
+     * Only reading: on a personal account the API refuses changeSettings() in any form (400 with accesses, 404 with a
+     * lifetime; a test run against the live API, 09.12.2026). It is documented for Yandex 360 organisations.
+     */
+    public function test_reads_access_settings_of_a_published_file(): void
     {
         $this->disk()->transfers()->upload(self::at('shared.txt'), Stream::create('shared'));
         $this->disk()->publications()->publish(self::at('shared.txt'));
 
-        $before = $this->disk()->publications()->settings(self::at('shared.txt'));
+        $settings = $this->disk()->publications()->settings(self::at('shared.txt'));
         $available = $this->disk()->publications()->availableSettings(self::at('shared.txt'));
-        $this->disk()->publications()->changeSettings(self::at('shared.txt'), availableUntil: 3600);
-        $after = $this->disk()->publications()->settings(self::at('shared.txt'));
 
-        // What the Disk answers is not documented well: write it down for the README and the Polygon notes.
-        fwrite(\STDERR, \sprintf(
-            "  NOTE settings before: until=%s, accesses=%d, password=%s; after available_until=3600: until=%s; permissions: %s\n",
-            var_export($before->availableUntil, true),
-            \count($before->accesses),
-            var_export($before->hasPassword, true),
-            var_export($after->availableUntil, true),
-            implode(',', array_map(static fn(PublicRight $right): string => $right->value, $available->permissions)),
-        ));
-        self::assertNotSame([], $available->permissions);
-        self::assertNotNull($after->availableUntil);
+        self::assertFalse($settings->hasPassword);
+        self::assertTrue($available->allows(PublicRight::Read));
 
         $this->disk()->publications()->unpublish(self::at('shared.txt'));
     }

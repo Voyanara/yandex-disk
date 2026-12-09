@@ -67,7 +67,9 @@ interface Publications
     public function settings(string|Path $path): PublicSettings;
 
     /**
-     * Changes access settings of a published resource; what is null stays as it is. The API documents no way to remove
+     * Changes access settings of a published resource; what is null stays as it is. The API documents it for Yandex 360
+     * organisations: on a personal Disk it answered 400 (with accesses) and 404 (with a lifetime) in a test run
+     * against the live API on 09.12.2026, so it is not checked on a real Disk. The API documents no way to remove
      * a lifetime once set: unpublish and publish again for a link without one.
      *
      * The documentation leaves open whether $accesses replace the list or add to it, and whether $availableUntil is a

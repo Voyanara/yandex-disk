@@ -17,8 +17,8 @@ The package does not push a use case. Use it for exporting reports, storing user
 through `spatie/laravel-backup`), sharing files by a public link or reading other people's public folders.
 
 - **The whole API of a personal Disk:** all 25 methods (files, metadata and custom properties, upload by URL, the
-  Trash, publishing and access settings, other people's public resources), each covered by tests and checked on a
-  real Disk.
+  Trash, publishing and access settings, other people's public resources). All are covered by tests, and all but
+  `changeSettings()` are checked on a real Disk: the API takes that one only in Yandex 360 organisations.
 - **SDK** without a framework: only PSR interfaces (PSR-7, PSR-17, PSR-18), any HTTP client.
 - **Streams.** A file is never read into memory whole, neither on upload nor on download.
 - **Retries** on 429 and temporary failures, honouring `Retry-After`. Changing requests are repeated only where it is safe.
@@ -242,7 +242,8 @@ $publications->changeSettings('app:/report.pdf', password: 'S3cret', accesses: [
 ```
 
 - The API returns the password in plain text; the SDK keeps only `hasPassword`.
-- Personal access (`user()`, `group()`, `department()`, `employees()`) works in Yandex 360 organisations.
+- `changeSettings()` is documented for Yandex 360 organisations. On a personal Disk the API refuses it: 400 for
+  `accesses`, 404 for a lifetime (checked 09.12.2026). We have not checked it in an organisation.
 - The documentation does not say whether `accesses` replace the list or add to it, nor whether `available_until` is
   a lifetime in seconds (its table) or a Unix time (its example). The SDK sends the values as given.
 
