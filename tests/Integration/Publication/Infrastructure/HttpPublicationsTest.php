@@ -93,6 +93,48 @@ final class HttpPublicationsTest extends TestCase
         }
     }
 
+    public function test_the_key_of_a_broken_answer_stays_out_of_traces(): void
+    {
+        $http = FakeHttpClient::forgetful(
+            $this->json(200, ['href' => 'x']),
+            $this->json(200, ['path' => 'disk:/a', 'type' => 'link', 'name' => 'a', 'public_key' => 'KEYSECRET42', 'public_url' => 'https://yadi.sk/d/URLSECRET42']),
+        );
+
+        try {
+            $this->publications($http)->publish('/a');
+            self::fail('Expected UnexpectedResponse');
+        } catch (UnexpectedResponse $e) {
+            self::assertTraceHasNoSecret($e, 'KEYSECRET42');
+            self::assertTraceHasNoSecret($e, 'URLSECRET42');
+        }
+    }
+
+    public function test_a_capped_page_does_not_end_the_list(): void
+    {
+        // Asked for 100, the server applied 2: a page of 2 is not the last one.
+        $item = static fn(string $name): array => ['path' => 'disk:/' . $name, 'type' => 'file', 'name' => $name, 'public_key' => self::KEY];
+        $http = new FakeHttpClient(
+            $this->json(200, ['items' => [$item('a'), $item('b')], 'limit' => 2, 'offset' => 0]),
+            $this->json(200, ['items' => [$item('c')], 'limit' => 2, 'offset' => 2]),
+        );
+
+        self::assertCount(3, [...$this->publications($http)->list()]);
+    }
+
+    public function test_an_offset_other_than_asked_is_unexpected(): void
+    {
+        $item = ['path' => 'disk:/a', 'type' => 'file', 'name' => 'a', 'public_key' => self::KEY];
+        $http = new FakeHttpClient(
+            $this->json(200, ['items' => [$item], 'limit' => 1, 'offset' => 0]),
+            $this->json(200, ['items' => [$item], 'limit' => 1, 'offset' => 0]),
+        );
+
+        $this->expectException(UnexpectedResponse::class);
+        $this->expectExceptionMessage('"offset"');
+
+        [...$this->publications($http)->list(pageSize: 1)];
+    }
+
     public function test_a_missing_resource_is_not_found(): void
     {
         $this->expectException(NotFound::class);

@@ -21,8 +21,8 @@ use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
 interface Publications
 {
     /**
-     * Opens access by link (for anyone who has it) and returns the key and the link. Publishing a published resource
-     * keeps its link.
+     * Opens access by link (for anyone who has it) and returns the key and the link. It takes two requests: when the
+     * second one (reading the link) fails, the resource is already public; call publish() again to read the link.
      *
      * @throws InvalidValue for a malformed path
      * @throws NotFound

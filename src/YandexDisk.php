@@ -83,7 +83,8 @@ final readonly class YandexDisk
      * @param RequestFactoryInterface|null $requestFactory   by default a discovered PSR-17 factory; when it also
      *                                                       creates streams, it is used for upload resources too
      * @param float                        $operationTimeout seconds to wait for one asynchronous operation (copying,
-     *                                                       moving or deleting a folder) before OperationTimedOut
+     *                                                       moving or deleting a folder, restoring from or emptying the
+     *                                                       Trash) before OperationTimedOut
      *
      * @throws InvalidValue      for a malformed token or a negative timeout
      * @throws NotFoundException when no PSR-18 client or PSR-17 factory is installed and none is given

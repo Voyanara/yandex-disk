@@ -27,6 +27,8 @@ final class FakeHttpClient implements ClientInterface
     /** Rewinds a seekable body before reading it, as Guzzle and Symfony do. */
     private bool $rewindsBodies = false;
 
+    private bool $remembers = true;
+
     public function __construct(ResponseInterface|Throwable ...$answers)
     {
         $this->queue = array_values($answers);
@@ -43,9 +45,24 @@ final class FakeHttpClient implements ClientInterface
         return $client;
     }
 
+    /**
+     * A client that keeps nothing it sent, like a real one: for trace checks, where a kept request would show the
+     * secret through the test double instead of the SDK.
+     */
+    public static function forgetful(ResponseInterface|Throwable ...$answers): self
+    {
+        $client = new self(...$answers);
+        $client->remembers = false;
+
+        return $client;
+    }
+
     public function sendRequest(RequestInterface $request): ResponseInterface
     {
-        $this->sent[] = ['request' => $request, 'body' => $this->read($request->getBody())];
+        $body = $this->read($request->getBody());
+        if ($this->remembers) {
+            $this->sent[] = ['request' => $request, 'body' => $body];
+        }
 
         $answer = array_shift($this->queue) ?? throw new LogicException('No more answers queued.');
         if ($answer instanceof Throwable) {

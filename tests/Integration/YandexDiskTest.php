@@ -238,6 +238,41 @@ final class YandexDiskTest extends TestCase
         self::assertFalse($http->sent[3]['request']->hasHeader('Authorization'));
     }
 
+    public function test_anonymous_access_never_sends_a_token(): void
+    {
+        $http = new FakeHttpClient(
+            new Response(200, [], '{"path":"/","type":"file","name":"a.txt"}'),
+            new Response(200, [], '{"href":"https://downloader.disk.yandex.ru/disk/public/x","method":"GET"}'),
+            new Response(302, ['Location' => 'https://mds.storage.yandex.net/get/x']),
+            new Response(200, [], 'public'),
+        );
+        $public = YandexDisk::anonymous($http, new NoRetry());
+
+        self::assertSame('a.txt', $public->get('https://yadi.sk/d/AaaBbb1122Ccc')->name);
+        self::assertSame('public', (string) $public->download('https://yadi.sk/d/AaaBbb1122Ccc'));
+        self::assertCount(4, $http->sent);
+        foreach ($http->sent as $sent) {
+            self::assertFalse($sent['request']->hasHeader('Authorization'));
+        }
+    }
+
+    public function test_offers_the_trash_publications_and_public_resources(): void
+    {
+        $http = new FakeHttpClient(
+            new Response(200, [], '{"_embedded":{"items":[],"total":0}}'),
+            new Response(200, [], '{"items":[],"limit":100,"offset":0}'),
+            new Response(200, [], '{"path":"/","type":"dir","name":"shared"}'),
+        );
+        $disk = YandexDisk::create(self::TOKEN, $http, new NoRetry());
+
+        self::assertSame([], [...$disk->trash()->list()]);
+        self::assertSame([], [...$disk->publications()->list()]);
+        self::assertSame('shared', $disk->publicResources()->get('https://yadi.sk/d/AaaBbb1122Ccc')->name);
+        self::assertSame('/v1/disk/trash/resources', $http->sent[0]['request']->getUri()->getPath());
+        self::assertSame('/v1/disk/resources/public', $http->sent[1]['request']->getUri()->getPath());
+        self::assertSame('OAuth ' . self::TOKEN, $http->lastRequest()->getHeaderLine('Authorization'));
+    }
+
     public function test_reads_an_operation_status(): void
     {
         $http = new FakeHttpClient(new Response(200, [], '{"status":"failed"}'));

@@ -92,7 +92,7 @@ jobs:
       - uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda # 4.0.0
 
       - name: Core tests
-        run: vendor/bin/phpunit --testsuite=Unit,Integration
+        run: vendor/bin/phpunit --testsuite=Unit,Integration,Contract
 
   coverage:
     name: Coverage (domain 100%, package 90%)

@@ -6,12 +6,11 @@ namespace Voyanara\YandexDisk\Shared\Infrastructure\Http;
 
 use Closure;
 use Psr\Clock\ClockInterface;
-use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
-use RuntimeException;
+use Throwable;
 use Voyanara\YandexDisk\Shared\Application\Exception\ApiRequestFailed;
 use Voyanara\YandexDisk\Shared\Application\Exception\Conflict;
 use Voyanara\YandexDisk\Shared\Application\Exception\TransportFailed;
@@ -83,7 +82,7 @@ final readonly class TransferClient
 
             try {
                 $response = $this->http->sendRequest($request);
-            } catch (ClientExceptionInterface|RuntimeException $e) {
+            } catch (Throwable $e) {
                 $delay = $overwrite && $seekable ? $this->pause($attempt, null) : null;
                 if ($delay === null) {
                     throw TransportFailed::duringTransfer($e, (string) YandexHosts::transferHost($url), $label, true);
@@ -158,8 +157,11 @@ final readonly class TransferClient
     public function download(#[\SensitiveParameter] Closure $link): StreamInterface
     {
         for ($attempt = 1; ; ++$attempt) {
+            // Asked outside the try: the API request has its own retries, they must not multiply with these.
+            $url = $this->checked($link(), 'GET');
+
             try {
-                $response = $this->follow($this->checked($link(), 'GET'));
+                $response = $this->follow($url);
             } catch (TransportFailed $e) {
                 $delay = $this->pause($attempt, null);
                 if ($delay === null) {
@@ -202,7 +204,8 @@ final readonly class TransferClient
 
             try {
                 $response = $this->http->sendRequest($request);
-            } catch (ClientExceptionInterface|RuntimeException $e) {
+            } catch (Throwable $e) {
+                // Anything the client throws carries the request with the signed link: it is never passed on.
                 throw TransportFailed::duringTransfer($e, $host, $label, false);
             }
 
@@ -272,8 +275,26 @@ final readonly class TransferClient
         }
 
         $last = end($segments);
+        $resolved = '/' . implode('/', $output) . ($last === '.' || $last === '..' ? '/' : '');
 
-        return '/' . implode('/', $output) . ($last === '.' || $last === '..' ? '/' : '');
+        return $output === [] ? '/' : $resolved;
+    }
+
+    /**
+     * The transfer link from an answer of the API (object Link), checked against the transfer hosts.
+     *
+     * @param array<array-key, mixed> $data
+     *
+     * @throws UnexpectedResponse for an answer without a link or with a link elsewhere
+     */
+    public static function href(#[\SensitiveParameter] array $data, string $operation): string
+    {
+        $href = $data['href'] ?? null;
+        if (!\is_string($href)) {
+            throw UnexpectedResponse::missingField($operation, 'href');
+        }
+
+        return YandexHosts::isTransferUrl($href) ? $href : throw UnexpectedResponse::foreignTransferLink($operation);
     }
 
     private function failure(ResponseInterface $response, string $label, bool $changing): ApiRequestFailed|UnexpectedResponse

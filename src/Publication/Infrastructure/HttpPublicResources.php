@@ -10,7 +10,6 @@ use Voyanara\YandexDisk\Disk\Domain\MediaType;
 use Voyanara\YandexDisk\Disk\Domain\Path;
 use Voyanara\YandexDisk\Disk\Domain\ResourceSort;
 use Voyanara\YandexDisk\Disk\Domain\ResourceType;
-use Voyanara\YandexDisk\Disk\Domain\TransferUrl;
 use Voyanara\YandexDisk\Publication\Application\PublicResources;
 use Voyanara\YandexDisk\Publication\Domain\PublicKey;
 use Voyanara\YandexDisk\Publication\Domain\PublicResource;
@@ -26,6 +25,9 @@ use Voyanara\YandexDisk\Shared\Infrastructure\Http\TransferClient;
  * /v1/disk/public/resources (docs-official/spec/20-publish-public-trash.md, "Чужие публичные ресурсы"). Works
  * without the token (Polygon 08.12.2026: meta, download link and the file itself answered without it).
  *
+ * The key travels inside the SDK only as a PublicKey (masked in dumps and traces) and becomes a string only in the
+ * query of a request.
+ *
  * @internal
  */
 final readonly class HttpPublicResources implements PublicResources
@@ -39,60 +41,54 @@ final readonly class HttpPublicResources implements PublicResources
         private TransferClient $transfers,
     ) {}
 
-    public function get(string|PublicKey $key, ?string $path = null): PublicResource
+    public function get(#[\SensitiveParameter] string|PublicKey $key, ?string $path = null): PublicResource
     {
-        $data = $this->api->getJson(self::PATH, [...$this->address($key, $path), 'fields' => implode(',', self::FIELDS)]);
+        $key = $this->key($key);
+        $data = $this->api->getJson(self::PATH, [...$this->query($key, $this->inner($path)), 'fields' => implode(',', self::FIELDS)]);
 
         return $this->resource($data);
     }
 
-    public function list(string|PublicKey $key, ?string $path = null, ?ResourceSort $sort = null, int $pageSize = 100): iterable
+    public function list(#[\SensitiveParameter] string|PublicKey $key, ?string $path = null, ?ResourceSort $sort = null, int $pageSize = 100): iterable
     {
         Pages::checkSize($pageSize);
 
-        return $this->items($this->address($key, $path), $sort, $pageSize);
+        return $this->items($this->key($key), $this->inner($path), $sort, $pageSize);
     }
 
-    public function download(string|PublicKey $key, ?string $path = null): StreamInterface
+    public function download(#[\SensitiveParameter] string|PublicKey $key, ?string $path = null): StreamInterface
     {
-        $address = $this->address($key, $path);
+        $key = $this->key($key);
+        $inner = $this->inner($path);
+        $operation = 'GET ' . self::PATH . '/download';
 
-        return $this->transfers->download(function () use ($address): string {
-            $operation = 'GET ' . self::PATH . '/download';
-            $href = $this->api->getJson(self::PATH . '/download', $address)['href'] ?? null;
-            if (!\is_string($href)) {
-                throw UnexpectedResponse::missingField($operation, 'href');
-            }
-
-            try {
-                return TransferUrl::fromString($href)->value();
-            } catch (InvalidValue) {
-                throw UnexpectedResponse::foreignTransferLink($operation);
-            }
-        });
+        return $this->transfers->download(fn(): string => TransferClient::href(
+            $this->api->getJson(self::PATH . '/download', $this->query($key, $inner)),
+            $operation,
+        ));
     }
 
-    public function downloadTo(string|PublicKey $key, ?string $path, mixed $target): int
+    public function downloadTo(#[\SensitiveParameter] string|PublicKey $key, ?string $path, mixed $target): int
     {
-        $this->address($key, $path);
+        $key = $this->key($key);
+        $inner = $this->inner($path);
 
-        return DownloadSink::write(fn(): StreamInterface => $this->download($key, $path), $target);
+        return DownloadSink::write(fn(): StreamInterface => $this->download($key, $inner), $target);
     }
 
     /**
-     * @param array{public_key: string, path?: string} $address
-     *
      * @return Generator<int, PublicResource>
      */
-    private function items(array $address, ?ResourceSort $sort, int $pageSize): Generator
+    private function items(PublicKey $key, ?string $path, ?ResourceSort $sort, int $pageSize): Generator
     {
-        $fields = implode(',', ['_embedded.total', ...array_map(static fn(string $field): string => '_embedded.items.' . $field, self::FIELDS)]);
-        $page = function (int $offset, int $limit) use ($address, $sort, $fields): ?array {
-            $data = $this->api->getJson(self::PATH, [...$address, 'limit' => $limit, 'offset' => $offset, 'sort' => $sort?->value, 'fields' => $fields]);
-            $embedded = $data['_embedded'] ?? null;
-
-            return \is_array($embedded) ? [$embedded['items'] ?? [], $embedded['total'] ?? null] : null;
-        };
+        $fields = Pages::embeddedFields(self::FIELDS);
+        $page = fn(int $offset, int $limit): ?array => Pages::embedded($this->api->getJson(self::PATH, [
+            ...$this->query($key, $path),
+            'limit' => $limit,
+            'offset' => $offset,
+            'sort' => $sort?->value,
+            'fields' => $fields,
+        ]));
 
         foreach (Pages::items($page, $pageSize, self::GET) as $item) {
             yield $this->resource($item);
@@ -100,18 +96,29 @@ final readonly class HttpPublicResources implements PublicResources
     }
 
     /**
-     * @return array{public_key: string, path?: string}
+     * @return array{public_key: string, path: string|null}
+     */
+    private function query(PublicKey $key, ?string $path): array
+    {
+        return ['public_key' => $key->value(), 'path' => $path];
+    }
+
+    /**
+     * @throws InvalidValue
+     */
+    private function key(#[\SensitiveParameter] string|PublicKey $key): PublicKey
+    {
+        return $key instanceof PublicKey ? $key : PublicKey::fromString($key);
+    }
+
+    /**
+     * A path inside a published folder: "/bar/photo.png", checked like a Disk path.
      *
      * @throws InvalidValue
      */
-    private function address(#[\SensitiveParameter] string|PublicKey $key, ?string $path): array
+    private function inner(?string $path): ?string
     {
-        $address = ['public_key' => ($key instanceof PublicKey ? $key : PublicKey::fromString($key))->value()];
-        if ($path !== null) {
-            $address['path'] = Path::fromString('/' . ltrim($path, '/'))->relative();
-        }
-
-        return $address;
+        return $path === null ? null : Path::fromString('/' . ltrim($path, '/'))->relative();
     }
 
     /**

@@ -8,7 +8,6 @@ use Psr\Http\Message\StreamFactoryInterface;
 use Psr\Http\Message\StreamInterface;
 use Voyanara\YandexDisk\Disk\Application\Transfers;
 use Voyanara\YandexDisk\Disk\Domain\Path;
-use Voyanara\YandexDisk\Disk\Domain\TransferUrl;
 use Voyanara\YandexDisk\Disk\Domain\UploadStatus;
 use Voyanara\YandexDisk\Shared\Application\Exception\UnexpectedResponse;
 use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
@@ -72,17 +71,7 @@ final readonly class HttpTransfers implements Transfers
      */
     private function link(string $endpoint, array $query): string
     {
-        $operation = 'GET ' . $endpoint;
-        $href = $this->api->getJson($endpoint, $query)['href'] ?? null;
-        if (!\is_string($href)) {
-            throw UnexpectedResponse::missingField($operation, 'href');
-        }
-
-        try {
-            return TransferUrl::fromString($href)->value();
-        } catch (InvalidValue) {
-            throw UnexpectedResponse::foreignTransferLink($operation);
-        }
+        return TransferClient::href($this->api->getJson($endpoint, $query), 'GET ' . $endpoint);
     }
 
     /**

@@ -122,6 +122,26 @@ final class HttpResourcesTest extends TestCase
         self::assertSame('2026-12-08T22:48:12.123456+00:00', $resource->created->format('Y-m-d\TH:i:s.uP'));
     }
 
+    public function test_reads_seven_fractional_digits(): void
+    {
+        $item = $this->item('disk:/a', 'file');
+        $item['created'] = '2026-12-08T22:48:12.1234567+03:00';
+
+        $resource = $this->resources(new FakeHttpClient($this->json(200, $item)))->get('/a');
+
+        self::assertSame('2026-12-08T22:48:12.123456+03:00', $resource->created->format('Y-m-d\TH:i:s.uP'));
+    }
+
+    public function test_more_than_nine_fractional_digits_are_unexpected(): void
+    {
+        $item = $this->item('disk:/a', 'file');
+        $item['created'] = '2026-12-08T22:48:12.1234567890+03:00';
+
+        $this->expectException(UnexpectedResponse::class);
+
+        $this->resources(new FakeHttpClient($this->json(200, $item)))->get('/a');
+    }
+
     public function test_reads_fractional_seconds(): void
     {
         $item = $this->item('disk:/a', 'file');

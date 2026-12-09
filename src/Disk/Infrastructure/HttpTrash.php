@@ -68,19 +68,14 @@ final readonly class HttpTrash implements Trash
      */
     private function items(TrashPath $folder, ?TrashSort $sort, int $pageSize): Generator
     {
-        $fields = implode(',', ['_embedded.total', ...array_map(static fn(string $field): string => '_embedded.items.' . $field, self::FIELDS)]);
-        $page = function (int $offset, int $limit) use ($folder, $sort, $fields): ?array {
-            $data = $this->api->getJson(self::PATH, [
-                'path' => $folder->value,
-                'limit' => $limit,
-                'offset' => $offset,
-                'sort' => $sort?->value,
-                'fields' => $fields,
-            ]);
-            $embedded = $data['_embedded'] ?? null;
-
-            return \is_array($embedded) ? [$embedded['items'] ?? [], $embedded['total'] ?? null] : null;
-        };
+        $fields = Pages::embeddedFields(self::FIELDS);
+        $page = fn(int $offset, int $limit): ?array => Pages::embedded($this->api->getJson(self::PATH, [
+            'path' => $folder->value,
+            'limit' => $limit,
+            'offset' => $offset,
+            'sort' => $sort?->value,
+            'fields' => $fields,
+        ]));
 
         foreach (Pages::items($page, $pageSize, self::GET) as $item) {
             yield $this->resource($item);

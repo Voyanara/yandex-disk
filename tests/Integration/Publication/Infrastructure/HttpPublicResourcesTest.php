@@ -20,6 +20,7 @@ use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\ApiClient;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\ErrorMapper;
 use Voyanara\YandexDisk\Shared\Infrastructure\Http\TransferClient;
+use Voyanara\YandexDisk\Tests\Support\AssertsNoSecretLeak;
 use Voyanara\YandexDisk\Tests\Support\FakeHttpClient;
 use Voyanara\YandexDisk\Tests\Support\SteppingTime;
 
@@ -29,6 +30,8 @@ use Voyanara\YandexDisk\Tests\Support\SteppingTime;
  */
 final class HttpPublicResourcesTest extends TestCase
 {
+    use AssertsNoSecretLeak;
+
     private const string LINK = 'https://yadi.sk/d/AaaBbb1122Ccc';
 
     public function test_reads_a_public_file_without_a_token(): void
@@ -194,6 +197,45 @@ final class HttpPublicResourcesTest extends TestCase
         $this->expectException(ApiError::class);
 
         $this->public($http)->download(self::LINK);
+    }
+
+    /**
+     * @return iterable<string, array{\Closure(HttpPublicResources, string): mixed}>
+     */
+    public static function calls_with_a_key(): iterable
+    {
+        yield 'get' => [static fn(HttpPublicResources $public, string $key): mixed => $public->get($key)];
+        yield 'list' => [static fn(HttpPublicResources $public, string $key): mixed => [...$public->list($key)]];
+        yield 'download' => [static fn(HttpPublicResources $public, string $key): mixed => $public->download($key)];
+        yield 'downloadTo' => [static fn(HttpPublicResources $public, string $key): mixed => $public->downloadTo($key, null, self::memory())];
+    }
+
+    /**
+     * @param \Closure(HttpPublicResources, string): mixed $call
+     */
+    #[DataProvider('calls_with_a_key')]
+    public function test_the_key_stays_out_of_traces(\Closure $call): void
+    {
+        // The key gives access to the resource: an error page or Sentry must not show it.
+        $http = FakeHttpClient::forgetful(new Response(200, [], '{"path":"/","type":"link","name":"a","_embedded":{"items":[{"path":"/x","type":"link","name":"x"}]},"href":"https://evil.example/x"}'));
+
+        try {
+            $call($this->public($http), 'https://yadi.sk/d/KEYSECRET42');
+            self::fail('Expected UnexpectedResponse');
+        } catch (UnexpectedResponse $e) {
+            self::assertTraceHasNoSecret($e, 'KEYSECRET42');
+        }
+    }
+
+    /**
+     * @return resource
+     */
+    private static function memory(): mixed
+    {
+        $memory = fopen('php://temp', 'w+b');
+        self::assertIsResource($memory);
+
+        return $memory;
     }
 
     private function public(FakeHttpClient $http): HttpPublicResources

@@ -325,6 +325,7 @@ final class TransferClientTest extends TestCase
         yield 'dot dot above the root' => ['../../../e', 'https://downloader.disk.yandex.ru/e'];
         yield 'absolute path with dots' => ['/a/./b/../c', 'https://downloader.disk.yandex.ru/a/c'];
         yield 'trailing dot dot' => ['f/..', 'https://downloader.disk.yandex.ru/disk/'];
+        yield 'dot dot to the root' => ['..', 'https://downloader.disk.yandex.ru/'];
     }
 
     #[DataProvider('relative_locations')]

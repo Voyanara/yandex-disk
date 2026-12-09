@@ -15,7 +15,9 @@ use Voyanara\YandexDisk\Shared\Domain\InvalidValue;
  * Writes a download into a local file or an open resource in chunks of 64 KiB.
  *
  * A local file is written next to the target under a temporary name and renamed over it only when the download is
- * complete, so a failure never destroys an existing copy. A download shorter than its announced size is a failure.
+ * complete, so a failure never destroys an existing copy. When the stream reports a size (a streaming client knows
+ * it from Content-Length), a shorter download is a failure; a buffering client reports what it received, so there only
+ * the HTTP client itself can notice a cut body.
  *
  * @internal
  */
@@ -24,7 +26,7 @@ final class DownloadSink
     private const int CHUNK = 65536;
 
     /**
-     * @param Closure(): StreamInterface $download opens the download; called only once the target is known to be valid
+     * @param Closure(): StreamInterface $download opens the download; called only once the target is valid and open
      * @param mixed                      $target   a local file name or a writable stream resource
      *
      * @throws InvalidValue     for a malformed target
@@ -53,7 +55,8 @@ final class DownloadSink
             throw new InvalidValue('Invalid download target: the file name is empty or contains a NUL byte.');
         }
 
-        $body = $download();
+        // The file comes first: a client that buffers the whole body must not fetch gigabytes for a folder that
+        // cannot be written to.
         $partial = $file . '.part-' . bin2hex(random_bytes(4));
         $handle = @fopen($partial, 'xb');
         if ($handle === false) {
@@ -61,7 +64,7 @@ final class DownloadSink
         }
 
         try {
-            $written = self::copy($body, $handle);
+            $written = self::copy($download(), $handle);
             fclose($handle);
             if (!@rename($partial, $file)) {
                 throw new RuntimeException(\sprintf('Cannot move the finished download to "%s".', $file));

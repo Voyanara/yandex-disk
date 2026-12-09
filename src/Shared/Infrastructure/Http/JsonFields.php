@@ -20,7 +20,7 @@ final class JsonFields
      *
      * @throws UnexpectedResponse
      */
-    public static function text(array $data, string $field, string $operation): string
+    public static function text(#[\SensitiveParameter] array $data, string $field, string $operation): string
     {
         if (!\array_key_exists($field, $data)) {
             throw UnexpectedResponse::missingField($operation, $field);
@@ -41,7 +41,7 @@ final class JsonFields
      *
      * @throws UnexpectedResponse
      */
-    public static function time(array $data, string $field, string $operation): DateTimeImmutable
+    public static function time(#[\SensitiveParameter] array $data, string $field, string $operation): DateTimeImmutable
     {
         $value = self::text($data, $field, $operation);
 
@@ -99,7 +99,7 @@ final class JsonFields
     private static function parseTime(string $value): ?DateTimeImmutable
     {
         // PHP keeps microseconds: up to 9 fractional digits (nanoseconds) are cut to 6.
-        $value = (string) preg_replace('/(\.\d{6})\d{1,3}(?=[+-Z])/', '$1', $value);
+        $value = (string) preg_replace('/(\.\d{6})\d{1,3}(?=[+\-Z])/', '$1', $value);
         foreach (['!Y-m-d\TH:i:sP', '!Y-m-d\TH:i:s.uP'] as $format) {
             $time = DateTimeImmutable::createFromFormat($format, $value);
             if ($time !== false && DateTimeImmutable::getLastErrors() === false) {

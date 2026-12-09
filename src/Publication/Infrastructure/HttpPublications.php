@@ -58,11 +58,11 @@ final readonly class HttpPublications implements Publications
      */
     private function items(?ResourceType $type, int $pageSize): Generator
     {
-        $fields = implode(',', array_map(static fn(string $field): string => 'items.' . $field, self::FIELDS));
-        $page = fn(int $offset, int $limit): array => [
-            $this->api->getJson(self::LIST, ['limit' => $limit, 'offset' => $offset, 'type' => $type?->value, 'fields' => $fields])['items'] ?? [],
-            null,
-        ];
+        // The list has no "total": the echoed limit and offset tell a capped page from the last one.
+        $fields = implode(',', ['limit', 'offset', ...array_map(static fn(string $field): string => 'items.' . $field, self::FIELDS)]);
+        $page = fn(int $offset, int $limit): array => Pages::page(
+            $this->api->getJson(self::LIST, ['limit' => $limit, 'offset' => $offset, 'type' => $type?->value, 'fields' => $fields]),
+        );
 
         foreach (Pages::items($page, $pageSize, 'GET ' . self::LIST) as $item) {
             yield $this->resource($item, 'GET ' . self::LIST);
@@ -72,7 +72,7 @@ final readonly class HttpPublications implements Publications
     /**
      * @throws UnexpectedResponse
      */
-    private function resource(mixed $data, string $operation): PublishedResource
+    private function resource(#[\SensitiveParameter] mixed $data, string $operation): PublishedResource
     {
         if (!\is_array($data)) {
             throw UnexpectedResponse::unknownValue($operation, 'items', get_debug_type($data));
