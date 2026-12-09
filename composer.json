@@ -46,6 +46,7 @@
         "guzzlehttp/guzzle": "^7.9 || ^8.0",
         "league/flysystem": "^3.25.1",
         "league/flysystem-adapter-test-utilities": "^3.25.1",
+        "league/flysystem-read-only": "^3.25.1",
         "nyholm/psr7": "^1.8",
         "orchestra/testbench": "^10.0 || ^11.0",
         "phpat/phpat": "^0.12",
@@ -78,6 +79,16 @@
         "sort-packages": true,
         "allow-plugins": {
             "php-http/discovery": false
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Voyanara\\YandexDisk\\Laravel\\YandexDiskServiceProvider"
+            ],
+            "aliases": {
+                "YandexDisk": "Voyanara\\YandexDisk\\Laravel\\Facades\\YandexDisk"
+            }
         }
     },
     "scripts": {

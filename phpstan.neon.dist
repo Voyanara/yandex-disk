@@ -9,6 +9,7 @@ parameters:
     paths:
         - src
         - tests
+        - config
     tmpDir: .cache/phpstan
     treatPhpDocTypesAsCertain: false
     phpat:

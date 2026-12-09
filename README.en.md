@@ -1,0 +1,539 @@
+<p align="center">
+  <a href="https://github.com/Voyanara/yandex-disk/actions/workflows/ci.yml"><img src="https://github.com/Voyanara/yandex-disk/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://packagist.org/packages/voyanara/yandex-disk"><img src="https://img.shields.io/packagist/v/voyanara/yandex-disk" alt="Latest version"></a>
+  <a href="https://packagist.org/packages/voyanara/yandex-disk"><img src="https://img.shields.io/packagist/dependency-v/voyanara/yandex-disk/php" alt="PHP version"></a>
+  <a href="https://packagist.org/packages/voyanara/yandex-disk"><img src="https://img.shields.io/packagist/dt/voyanara/yandex-disk" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Voyanara/yandex-disk" alt="License"></a>
+</p>
+
+<p align="center"><a href="README.md">Русский</a> · <b>English</b></p>
+
+# voyanara/yandex-disk
+
+Yandex Disk for PHP 8.4+: an SDK for the REST API, the Laravel `Storage::disk('yandex')` disk and a Flysystem v3
+adapter. Streaming uploads of large files, 429 retries and async operation waiting.
+
+The package does not push a use case. Use it for exporting reports, storing user uploads, backups (for example
+through `spatie/laravel-backup`), sharing files by a public link or reading other people's public folders.
+
+- **SDK** without a framework: only PSR interfaces (PSR-7, PSR-17, PSR-18), any HTTP client.
+- **Streams.** A file is never read into memory whole, neither on upload nor on download.
+- **Retries** on 429 and temporary failures, honouring `Retry-After`. Changing requests are repeated only where it is safe.
+- **Asynchronous operations** (copying, moving and deleting folders, emptying the Trash) are awaited by the SDK.
+- **Flysystem v3** and **Laravel** (12-13) in the same package, enabled automatically.
+- **The token is protected:** it goes only to `cloud-api.yandex.net` and does not end up in dumps or exceptions.
+- **Tests without a network:** `InMemoryDisk` behaves like the real Disk.
+
+Only the REST API (`cloud-api.yandex.net`) is used. WebDAV is not used and not planned.
+
+## Contents
+
+- [Installation](#installation)
+- [Getting a token](#getting-a-token)
+- [Quick start](#quick-start)
+- [SDK features](#sdk-features)
+- [Errors](#errors)
+- [Retries](#retries)
+- [HTTP client and large files](#http-client-and-large-files)
+- [Flysystem](#flysystem)
+- [Laravel](#laravel)
+- [Testing](#testing)
+- [Differences from the Flysystem contract](#differences-from-the-flysystem-contract)
+- [Backward compatibility (BC)](#backward-compatibility-bc)
+- [Roadmap](#roadmap)
+- [Migrating from another package](#migrating-from-another-package)
+- [License](#license)
+
+## Installation
+
+```bash
+composer require voyanara/yandex-disk
+```
+
+Needs PHP 8.4+ and `mbstring`. Any PSR-18 HTTP client is required; if your project has none:
+
+```bash
+composer require guzzlehttp/guzzle
+```
+
+For Flysystem (Laravel already ships it):
+
+```bash
+composer require league/flysystem:^3.25.1
+```
+
+| | Versions |
+|---|---|
+| PHP | 8.4, 8.5 |
+| Laravel | 12, 13 |
+| Flysystem | 3.25.1 and newer 3.x (1.x, 2.x and 4.x are not supported) |
+
+## Getting a token
+
+You need a Yandex ID OAuth token with Disk rights. In short:
+
+1. Create an application at [oauth.yandex.com](https://oauth.yandex.com/).
+2. Pick the rights. To work only in the application folder, `cloud_api:disk.app_folder` is enough
+   (the folder `Applications/<app name>`, path `app:/`). For the whole Disk you need `cloud_api:disk.read`
+   and `cloud_api:disk.write`; `info()` also needs `cloud_api:disk.info`.
+3. Get the token and keep it in an environment variable, for example `YANDEX_DISK_TOKEN`.
+
+Details and ways to get a token: [the quick start of the Yandex documentation](https://yandex.ru/dev/disk-api/doc/ru/concepts/quickstart) (in Russian).
+
+## Quick start
+
+```php
+use Voyanara\YandexDisk\YandexDisk;
+
+$disk = YandexDisk::create(getenv('YANDEX_DISK_TOKEN'));
+
+$disk->info()->freeSpace();                                   // free bytes
+
+$disk->resources()->createFolder('app:/reports', recursive: true);
+
+$disk->transfers()->upload('app:/reports/2026-12.csv', fopen('2026-12.csv', 'rb'));
+
+foreach ($disk->resources()->list('app:/reports') as $item) {
+    echo $item->name, ' ', $item->size ?? 0, "\n";
+}
+
+$disk->transfers()->downloadTo('app:/reports/2026-12.csv', 'copy.csv');
+```
+
+Paths: `disk:/a/b` (the whole Disk), `app:/a/b` (the application folder). `/a/b` and `a/b` mean `disk:/a/b`.
+A trailing `/` is dropped; the segments `.` and `..` and empty names are rejected. Instead of a string you can pass
+a `Voyanara\YandexDisk\Disk\Domain\Path` (`Path::fromString()`, `child()`, `parent()`, `name()`).
+
+The method groups are cheap: take them where you need them. `YandexDisk` is immutable;
+`$disk->withToken($other)` gives the same client for another account.
+
+## SDK features
+
+### Disk information
+
+```php
+$info = $disk->info();   // DiskInfo
+$info->totalSpace;       // bytes
+$info->usedSpace;        // bytes, the Trash included
+$info->freeSpace();
+$info->trashSize;        // ?int
+$info->maxFileSize;      // ?int: the largest file you can upload
+```
+
+`$info->extra` holds the other fields of the answer, including `user` (login, uid): keep it out of logs.
+
+### Files and folders: `resources()`
+
+```php
+$resources = $disk->resources();
+
+$resources->get('app:/a.txt');                  // DiskResource: path, type, name, size, md5, sha256, mimeType, ...
+$resources->exists('app:/a.txt');               // bool
+$resources->list('app:/reports');               // iterable<DiskResource>, pages are read lazily
+$resources->list('app:/reports', ResourceSort::ModifiedDescending, pageSize: 500);
+$resources->createFolder('app:/x/y/z', recursive: true);
+$resources->copy('app:/a.txt', 'app:/b.txt', overwrite: true);
+$resources->move('app:/b.txt', 'app:/c.txt');
+$resources->delete('app:/c.txt');               // to the Trash by default, like the API
+$resources->delete('app:/c.txt', permanently: true);
+```
+
+- `list()` returns folders first and files after, whatever the sort. Pages are read as you iterate; if the folder
+  changes meanwhile, items may repeat or be skipped: the API pages by offset.
+- Paths in answers come back as `disk:/Приложения/<name>/...` even if you asked for `app:/...`.
+- `delete()` refuses a root (`disk:/`, `app:/`).
+- Copying, moving and deleting folders run on the server asynchronously. The SDK methods block until the operation
+  ends ([asynchronous operations](#asynchronous-operations)).
+
+### Uploads and downloads: `transfers()`
+
+```php
+$transfers = $disk->transfers();
+
+$status = $transfers->upload('app:/big.iso', fopen('big.iso', 'rb'), overwrite: true);
+$status;   // UploadStatus::Stored (201, the file is on the Disk) or UploadStatus::Accepted (202, it will appear shortly)
+
+$transfers->upload('app:/from-stream.bin', $psr7Stream);   // StreamInterface or a resource
+
+$stream = $transfers->download('app:/big.iso');            // StreamInterface
+$bytes  = $transfers->downloadTo('app:/big.iso', '/tmp/big.iso');   // int, bytes written
+```
+
+Large files:
+
+- A body is never turned into a string. Uploads and downloads stream; `downloadTo()` writes in 64 KiB chunks.
+- A local file is written under a temporary name next to it and replaces the target only when complete.
+  A failure leaves an existing file as it was.
+- A body that can be rewound (a file, `php://temp`) is sent again with a fresh link after 429 or an uploader failure.
+  A stream that cannot be rewound (a pipe, a socket) or one of unknown length is sent once with
+  `Transfer-Encoding: chunked`, without retries and without a buffer on disk.
+- Without `overwrite` an existing file gives `Conflict`. The parent folder must exist.
+- The account's file size limit is in `info()->maxFileSize`; going over it gives `UploadLimitExceeded`.
+- A folder is downloaded as a zip archive.
+- The token is never sent to file transfer hosts.
+
+See [HTTP client and large files](#http-client-and-large-files): whether a download really streams depends on the client.
+
+### The Trash: `trash()`
+
+```php
+$trash = $disk->trash();
+
+foreach ($trash->list() as $item) {            // TrashedResource: path (trash:/...), originPath, deleted, ...
+    echo $item->name, ' ', $item->originPath, "\n";
+}
+$trash->restore('trash:/a.txt_1a2b3c', name: 'a-restored.txt', overwrite: false);
+$trash->delete('trash:/a.txt_1a2b3c');         // for good
+$trash->clear();                               // empty the whole Trash
+```
+
+Take Trash paths from the listing. Moving to the Trash does not free space; deleting from it does.
+
+### Publications: `publications()`
+
+```php
+$published = $disk->publications()->publish('app:/reports/2026-12.csv');
+$published->publicUrl;     // a PublicKey holding https://yadi.sk/..., value() gives the string
+$published->publicKey;
+
+$disk->publications()->unpublish('app:/reports/2026-12.csv');   // the links stop working
+
+foreach ($disk->publications()->list(ResourceType::File) as $item) { /* PublishedResource */ }
+```
+
+`publish()` makes two requests. If the second one (reading the link) fails, the resource is already public: call
+`publish()` again. The key and the link give access to the resource, so dumps and exceptions show only their start.
+
+### Other people's public resources: `publicResources()` and `anonymous()`
+
+```php
+use Voyanara\YandexDisk\YandexDisk;
+
+$public = YandexDisk::anonymous();     // no token at all
+
+$public->get('https://yadi.sk/d/AaaBbb1122Ccc');                        // PublicResource
+$public->list('https://yadi.sk/d/AaaBbb1122Ccc', path: '/photos');      // folder contents
+$public->downloadTo('https://yadi.sk/d/AaaBbb1122Ccc', '/photos/1.jpg', 'photo.jpg');
+$public->download('https://yadi.sk/d/AaaBbb1122Ccc');                   // StreamInterface
+```
+
+Pass the resource as a public key or as a link. `$disk->publicResources()` does the same with your token (it goes
+only to `cloud-api.yandex.net`); `anonymous()` uses no token.
+
+### Asynchronous operations
+
+Copying, moving and deleting folders, restoring from the Trash and emptying it run on the server as operations. When
+the API answers 202, the SDK polls the status itself: pauses grow from 0.5 to 5 seconds, the total wait is 10 minutes
+by default (`operationTimeout` in `YandexDisk::create()`).
+
+- The operation failed: `OperationFailed`. The SDK does not repeat it.
+- Time ran out: `OperationTimedOut`. This is not an operation error: it may still finish. The exception has `operationHref`:
+
+```php
+use Voyanara\YandexDisk\Shared\Application\Exception\OperationTimedOut;
+
+try {
+    $disk->resources()->copy('app:/huge-folder', 'app:/copy');
+} catch (OperationTimedOut $e) {
+    $disk->operations()->wait($e->operationHref);   // wait again; status() shows the current state
+}
+```
+
+`upload()` does not poll operations: it returns `Stored` or `Accepted`.
+
+## Errors
+
+Every failure while talking to Yandex Disk extends `Voyanara\YandexDisk\Shared\Application\Exception\YandexDiskFailed`.
+Input errors (a bad path, token or link) are `Voyanara\YandexDisk\Shared\Domain\InvalidValue`; they are thrown before any request.
+
+```
+YandexDiskFailed
+├── ApiRequestFailed (abstract; status, error, description, apiMessage, payload, retryAfter)
+│   ├── Unauthorized          401: the token expired or was revoked
+│   ├── NotFound              404
+│   ├── Conflict              409: already exists, or the parent folder is missing
+│   ├── RateLimitExceeded     429
+│   ├── InsufficientStorage   507: no free space (files in the Trash take space too)
+│   ├── UploadLimitExceeded   413, or 423 on the monthly upload traffic limit
+│   └── ApiError              everything else: 400, 403, 412, 423, 5xx...
+├── TransportFailed           no answer: connection, DNS, TLS, a timeout of the client
+├── UnexpectedResponse        a success answer that cannot be used
+├── OperationFailed           an asynchronous operation ended as failed
+└── OperationTimedOut         the SDK stopped waiting; the operation may still finish
+```
+
+`ApiRequestFailed` and `TransportFailed` implement `OutcomeMayBeUnknown`. After a failed changing request
+(copy, move, delete, upload...) it may still have been applied:
+
+```php
+use Voyanara\YandexDisk\Shared\Application\Exception\OutcomeMayBeUnknown;
+use Voyanara\YandexDisk\Shared\Application\Exception\YandexDiskFailed;
+
+try {
+    $disk->resources()->move('app:/a', 'app:/b');
+} catch (YandexDiskFailed $e) {
+    if ($e instanceof OutcomeMayBeUnknown && $e->isOutcomeUnknown()) {
+        // 5xx or a broken connection after sending: check the state of the Disk before repeating
+        $moved = $disk->resources()->exists('app:/b');
+    }
+    throw $e;
+}
+```
+
+The properties of API exceptions (`error`, `description`, `apiMessage`, `payload`) keep the server's strings as they
+are: they may contain control characters and user paths, so do not print them unescaped. The exception message is
+cleaned and short; it holds no token, headers or file transfer links.
+
+`Unauthorized` can come out of the blue: Yandex revokes tokens when the password is changed or the user signs out
+everywhere.
+
+## Retries
+
+The default policy is `ExponentialBackoff`: 3 attempts, base 0.5 s, ceiling 30 s, full jitter.
+
+| Request | What is repeated |
+|---|---|
+| GET, HEAD | 429, 500, 502, 503, 504, network errors |
+| PUT, POST, PATCH, DELETE | 429 only |
+| Upload | 429, 500, 502, 503, 504 from the uploader; a network error only with `overwrite: true`. Every repetition gets a new link |
+| Download | before the body is handed out: again with a new link; after that: no |
+
+Never repeated: 401, 403, 413, 423, 507 and other 4xx. `Retry-After` is honoured as a minimum pause; if it is above
+the ceiling, the SDK throws `RateLimitExceeded` with `retryAfter` at once instead of sleeping for an hour.
+
+```php
+use Voyanara\YandexDisk\Shared\Application\ExponentialBackoff;
+use Voyanara\YandexDisk\Shared\Application\NoRetry;
+
+YandexDisk::create($token, retry: new ExponentialBackoff(maxAttempts: 5, baseDelay: 1.0, maxDelay: 60.0));
+YandexDisk::create($token, retry: new NoRetry());   // for example in a queue where jobs retry themselves
+```
+
+You can write your own policy (`RetryPolicy`); pauses can be replaced through `Sleeper`.
+
+## HTTP client and large files
+
+Any PSR-18 client works: `YandexDisk::create($token, client: $client)`. Without one the SDK discovers a client.
+
+- **Guzzle.** When no client is given, the SDK builds Guzzle with `connect_timeout` 10 s and a stall detector (less
+  than 1 byte/s for 60 s), but with no total timeout that would cut large files. Streaming uploads need
+  **ext-curl**: without it Guzzle reads the request body into a string. A download through Guzzle is first saved
+  whole into `php://temp` (up to 2 MB in memory, then a temporary file), and `download()` returns when the file has
+  arrived. That does not eat memory, but it needs disk and time.
+- **symfony/http-client** (through a PSR-18 bridge such as `Psr18Client`): `download()` returns at once and gives a
+  stream. Set the option `max_redirects => 0`: the SDK checks every redirect host itself and does not send the
+  token to them.
+- A client you pass is not changed by the SDK: set its timeouts yourself.
+
+For files of gigabytes use ext-curl or `symfony/http-client`.
+
+## Flysystem
+
+```php
+use League\Flysystem\Filesystem;
+use Voyanara\YandexDisk\Flysystem\YandexDiskAdapter;
+use Voyanara\YandexDisk\YandexDisk;
+
+$disk = YandexDisk::create(getenv('YANDEX_DISK_TOKEN'));
+
+$filesystem = new Filesystem(new YandexDiskAdapter($disk->resources(), $disk->transfers()));
+
+$filesystem->write('reports/2026-12.csv', $csv);
+$stream = $filesystem->readStream('reports/2026-12.csv');
+```
+
+Constructor: `new YandexDiskAdapter(Resources $resources, Transfers $transfers, string|Path $root = 'app:/', bool $trash = false, ?Sleeper $sleeper = null)`.
+
+- `$root` is the root of the adapter: all Flysystem paths are relative to it. By default it is the application folder `app:/`.
+  The root of the whole Disk is `'disk:/'`.
+- `$trash`: `true` makes `delete()` and `deleteDirectory()` move to the Trash instead of deleting for good.
+- Parent folders are created on write; overwriting a file is allowed.
+- Checksum: `checksum()` gives md5 by default, `['checksum_algo' => 'sha256']` gives sha256.
+
+Differences from the Flysystem contract are in [their own section](#differences-from-the-flysystem-contract).
+
+## Laravel
+
+Laravel 12-13 is supported. The package is enabled by auto-discovery; you need not register the `ServiceProvider`.
+
+In `.env`:
+
+```dotenv
+YANDEX_DISK_TOKEN=...
+YANDEX_DISK_ROOT=app:/
+```
+
+After that the `yandex` disk exists, unless you declared one with that name yourself:
+
+```php
+use Illuminate\Support\Facades\Storage;
+
+Storage::disk('yandex')->put('reports/2026-12.csv', $csv);
+Storage::disk('yandex')->download('reports/2026-12.csv');
+```
+
+The token is read lazily: the application boots without it, and the error appears at the first use of the Disk.
+
+### Configuration
+
+The file `config/yandex-disk.php` is merged without publishing. To change it, publish it:
+
+```bash
+php artisan vendor:publish --tag=yandex-disk-config
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `token` | `env('YANDEX_DISK_TOKEN')` | OAuth token |
+| `root` | `app:/` (`YANDEX_DISK_ROOT`) | root of the `yandex` disk |
+| `trash` | `false` | delete to the Trash instead of for good |
+| `retry` | `attempts` 3, `base_delay` 0.5, `max_delay` 30 | retry policy, seconds |
+| `operation_timeout` | `600` | seconds to wait for an asynchronous operation |
+
+### Your own disks
+
+```php
+// config/filesystems.php
+'disks' => [
+    'reports' => [
+        'driver' => 'yandex-disk',
+        'token'  => env('REPORTS_YANDEX_TOKEN'),   // when missing, config('yandex-disk.token') is used
+        'root'   => 'app:/reports',
+        'trash'  => true,
+        'throw'  => true,
+    ],
+],
+```
+
+### The SDK from Laravel
+
+```php
+Storage::disk('yandex')->client();   // Voyanara\YandexDisk\YandexDisk: publications, the Trash, info()
+```
+
+The facade and dependency injection:
+
+```php
+use Voyanara\YandexDisk\Laravel\Facades\YandexDisk;
+
+YandexDisk::info()->freeSpace();
+YandexDisk::publications()->publish('app:/reports/2026-12.csv');
+```
+
+The container binds `YandexDisk` and the interfaces `Resources`, `Transfers`, `Trash`, `Operations`, `Publications`
+and `PublicResources`: ask for them in a constructor.
+
+A custom PSR-18 client: bind it in the container as `yandex-disk.http_client`.
+
+```php
+$this->app->bind('yandex-disk.http_client', fn () => new \GuzzleHttp\Client(['proxy' => 'http://proxy:3128']));
+```
+
+### The command
+
+```bash
+php artisan yandex-disk:status
+```
+
+Shows whether a token is set, the mode (application folder or whole Disk), free space, `max_file_size` and the Trash size.
+
+### Links
+
+`Storage::disk('yandex')->url()` throws: Yandex Disk does not hand out public file links "just so". If you need a
+public link, use `publications()->publish()`.
+
+Temporary links (`temporaryUrl()`) work only when you define how to build them. The recipe: a signed route of your
+application that serves the file.
+
+```php
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+
+Route::get('/yandex-download', fn (Request $request) => Storage::disk('yandex')->download((string) $request->query('path')))
+    ->middleware('signed')
+    ->name('yandex.download');
+
+Storage::disk('yandex')->buildTemporaryUrlsUsing(
+    fn (string $path, \DateTimeInterface $expiration, array $options) => URL::temporarySignedRoute(
+        'yandex.download', $expiration, ['path' => $path],
+    ),
+);
+
+$url = Storage::disk('yandex')->temporaryUrl('reports/2026-12.csv', now()->addMinutes(15));
+```
+
+The signature protects the `path` parameter from tampering.
+
+## Testing
+
+`Voyanara\YandexDisk\Testing\InMemoryDisk` implements `Resources` and `Transfers` in memory. Exceptions and error
+codes are those of the real Disk; the same contract tests run against it and against a real Disk.
+
+```php
+use Voyanara\YandexDisk\Testing\InMemoryDisk;
+
+$disk = new InMemoryDisk();
+$service = new ReportExporter($disk, $disk);      // takes Resources and Transfers
+
+$service->export();
+
+self::assertTrue($disk->exists('app:/reports/2026-12.csv'));
+self::assertSame($csv, (string) $disk->download('app:/reports/2026-12.csv'));
+```
+
+Differences from the real Disk: `disk:/` and `app:/` are two separate trees; there is no Trash (`delete()` deletes
+at once); a folder cannot be downloaded (the real Disk sends a zip); MIME types come from a short list of extensions.
+
+For Flysystem: `new Filesystem(new YandexDiskAdapter($disk, $disk))` works on `InMemoryDisk` completely.
+
+## Differences from the Flysystem contract
+
+The adapter passes `FilesystemAdapterTestCase`, but Yandex Disk cannot do some things, and in some places it is safer
+to depart from the default behaviour. All of these are deliberate:
+
+- **Visibility is not supported.** `visibility()` throws `UnableToRetrieveMetadata`, `setVisibility()` throws
+  `UnableToSetVisibility`. The `visibility` write option is ignored: the adapter never publishes anything. A public
+  link is made only explicitly, through `publications()`.
+- **Delete is permanent by default.** `delete()` and `deleteDirectory()` delete for good; with `trash: true`
+  (`'trash' => true` in Laravel) they move to the Trash. The SDK method `Resources::delete()`, by contrast, moves
+  to the Trash by default, like the API. The Trash does not free space.
+- **The root is not deleted.** `deleteDirectory()` of the root (`''`, `'/'`) is refused.
+- **Checksum:** md5 by default, sha256 on request; other algorithms give `ChecksumAlgoIsNotSupported`.
+- **MIME type** of a file without an extension is `application/octet-stream`.
+- **No `publicUrl()` and `temporaryUrl()` in 0.1** (in Laravel `temporaryUrl()` is set up with the recipe above).
+- **A write answered with 202.** When the uploader took the file (202) but the Disk shows it a little later, the
+  adapter waits up to 10 seconds until the file is visible. The SDK itself does not wait for read-after-write anywhere else.
+- Copying and moving onto the same path do nothing; deleting a missing file is not an error.
+
+## Backward compatibility (BC)
+
+Before `1.0.0` the public API may change between minor versions; changes are listed in the [CHANGELOG](CHANGELOG.md).
+`1.0.0` will come after a few weeks of use without an API change.
+
+The interfaces (`Resources`, `Transfers`, `Trash`, `Operations`, `Publications`, `PublicResources`) exist so that
+you can **consume** the SDK and replace it in tests. Your own implementations of these interfaces are not covered
+by backward compatibility: methods may be added to the interfaces in new versions. Classes in `*\Infrastructure\*`
+are internal.
+
+## Roadmap
+
+0.2 (the order may change):
+
+- the OAuth command `yandex-disk:token` to get a token;
+- upload by URL (upload-ext) and saving a public resource to your own Disk (save-to-disk);
+- a file list by type (files) and recently uploaded files (last-uploaded);
+- `custom_properties` and access management (`accesses`).
+
+If the migration table shows that something here is needed at once, it moves into 0.1.
+Later, on request: shared disks (`vd:` paths). Not planned: admin methods and managing shared disks.
+
+## Migrating from another package
+
+A guide "Migrating from `arhitector/yandex` and `s00d/yandex`", including the old Flysystem v1 adapter:
+[docs/migration.en.md](docs/migration.en.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).

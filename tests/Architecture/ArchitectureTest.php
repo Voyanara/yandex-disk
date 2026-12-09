@@ -138,6 +138,20 @@ final class ArchitectureTest
     }
 
     /**
+     * The Laravel bridge builds everything through the root class YandexDisk and the Flysystem adapter.
+     */
+    public function test_laravel_uses_only_public_api(): Rule
+    {
+        return PHPat::rule()
+            ->classes(Selector::inNamespace(self::ROOT . '\Laravel'))
+            ->shouldNotDependOn()
+            ->classes(...[
+                ...$this->layer('Infrastructure'),
+                Selector::inNamespace(self::ROOT . '\Testing'),
+            ]);
+    }
+
+    /**
      * @return list<SelectorInterface>
      */
     private function modules(): array

@@ -4,7 +4,7 @@
          bootstrap="vendor/autoload.php"
          cacheDirectory=".cache/phpunit"
          colors="true"
-         defaultTestSuite="Unit,Integration,Contract"
+         defaultTestSuite="Unit,Integration,Contract,Flysystem,Laravel"
          executionOrder="random"
          beStrictAboutOutputDuringTests="true"
          failOnRisky="true"
@@ -28,6 +28,12 @@
         </testsuite>
         <testsuite name="Contract">
             <directory>tests/Contract</directory>
+        </testsuite>
+        <testsuite name="Flysystem">
+            <directory>tests/Flysystem</directory>
+        </testsuite>
+        <testsuite name="Laravel">
+            <directory>tests/Laravel</directory>
         </testsuite>
         <testsuite name="Network">
             <directory>tests/Network</directory>

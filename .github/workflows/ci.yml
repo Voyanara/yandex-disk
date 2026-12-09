@@ -87,7 +87,7 @@ jobs:
 
       # The SDK core must install and work without Flysystem, Laravel and Guzzle.
       - name: Drop optional packages
-        run: composer remove --dev league/flysystem league/flysystem-adapter-test-utilities orchestra/testbench guzzlehttp/guzzle --no-update --no-interaction
+        run: composer remove --dev league/flysystem league/flysystem-adapter-test-utilities league/flysystem-read-only orchestra/testbench guzzlehttp/guzzle --no-update --no-interaction
 
       - uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda # 4.0.0
 
